@@ -1,0 +1,641 @@
+{% extends "base.html" %}
+
+{% block title %}All Listings - House Hunting{% endblock %}
+
+{% block content %}
+<div class="container mx-auto px-4 py-8">
+    <h1 class="text-3xl font-bold mb-6">All Listings</h1>
+    
+    <!-- Listings -->
+    <div class="bg-white rounded-lg shadow-md overflow-hidden">
+        <div class="p-4 border-b border-gray-200 flex flex-wrap justify-between items-center">
+            <h2 class="text-lg font-semibold">Available Listings</h2>
+            <div class="flex items-center space-x-4">
+                <!-- View Toggle -->
+                <div class="flex items-center space-x-2">
+                    <label for="sort-by" class="text-sm font-medium text-gray-700">Sort By</label>
+                    <select id="sort-by" class="block rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm">
+                        <option value="date_desc">Newest First</option>
+                        <option value="date_asc">Oldest First</option>
+                        <option value="price_asc">Price: Low to High</option>
+                        <option value="price_desc">Price: High to Low</option>
+                        <option value="title_asc">Title: A to Z</option>
+                        <option value="title_desc">Title: Z to A</option>
+                        <option value="status_asc">Status: Ascending</option>
+                        <option value="status_desc">Status: Descending</option>
+                        <option value="address_asc">Address: A to Z</option>
+                        <option value="address_desc">Address: Z to A</option>
+                        <option value="bedrooms_asc">Bedrooms: Low to High</option>
+                        <option value="bedrooms_desc">Bedrooms: High to Low</option>
+                        <option value="bathrooms_asc">Bathrooms: Low to High</option>
+                        <option value="bathrooms_desc">Bathrooms: High to Low</option>
+                        <option value="source_asc">Source: A to Z</option>
+                        <option value="source_desc">Source: Z to A</option>
+                    </select>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span class="text-sm font-medium text-gray-700">View:</span>
+                    <div class="flex items-center border rounded-md overflow-hidden">
+                        <button id="table-view-btn" class="px-3 py-1 bg-indigo-600 text-white text-sm">
+                            <i class="fas fa-table"></i> Table
+                        </button>
+                        <button id="card-view-btn" class="px-3 py-1 bg-white text-gray-700 text-sm">
+                            <i class="fas fa-th-large"></i> Cards
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <button id="delete-all-listings" class="mt-2 sm:mt-0 bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-opacity-50">
+                <i class="fas fa-trash-alt mr-2"></i>Delete All Listings
+            </button>
+        </div>
+        <div id="listings-container" class="min-h-[400px]">
+            <div class="p-4 text-center">
+                <p class="text-gray-500">Loading listings...</p>
+            </div>
+        </div>
+        
+        <!-- Pagination -->
+        <div class="border-t border-gray-200 px-4 py-4 sm:px-6 flex items-center justify-between">
+            <div class="hidden sm:block">
+                <p id="listings-count" class="text-sm text-gray-700">
+                    Showing <span class="font-medium">0</span> of <span class="font-medium">0</span> listings
+                </p>
+            </div>
+            <div class="flex flex-1 justify-between sm:justify-end space-x-2">
+                <button id="prev-page" class="relative inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                    Previous
+                </button>
+                <span id="page-info" class="text-sm py-2">Page 1 of 1</span>
+                <button id="next-page" class="relative inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                    Next
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    /* Style for sortable headers */
+    .sortable-header {
+        position: relative;
+        transition: background-color 0.2s;
+    }
+    
+    .sortable-header:hover {
+        background-color: #f3f4f6;
+    }
+    
+    .sortable-header::after {
+        content: '';
+        position: absolute;
+        right: 8px;
+        top: 50%;
+        transform: translateY(-50%);
+    }
+
+    /* Card styles */
+    .listing-card {
+        transition: transform 0.2s, box-shadow 0.2s;
+    }
+    
+    .listing-card:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+    }
+
+    /* Source tag styles */
+    .source-tag {
+        display: inline-block;
+        padding: 2px 6px;
+        margin: 2px;
+        border-radius: 4px;
+        font-size: 10px;
+        font-weight: 600;
+        transition: all 0.2s;
+    }
+    
+    .source-tag:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+    
+    .source-tag-craigslist {
+        background-color: rgba(72, 187, 120, 0.2);
+        color: #2f855a;
+        border: 1px solid rgba(72, 187, 120, 0.4);
+    }
+    
+    .source-tag-craigslist:hover {
+        background-color: rgba(72, 187, 120, 0.4);
+    }
+    
+    .source-tag-apartments, .source-tag-apartmentscom {
+        background-color: rgba(66, 153, 225, 0.2);
+        color: #2b6cb0;
+        border: 1px solid rgba(66, 153, 225, 0.4);
+    }
+    
+    .source-tag-apartments:hover, .source-tag-apartmentscom:hover {
+        background-color: rgba(66, 153, 225, 0.4);
+    }
+    
+    .source-tag-zillow {
+        background-color: rgba(124, 58, 237, 0.2);
+        color: #6b46c1;
+        border: 1px solid rgba(124, 58, 237, 0.4);
+    }
+    
+    .source-tag-zillow:hover {
+        background-color: rgba(124, 58, 237, 0.4);
+    }
+    
+    .source-tag-redfin {
+        background-color: rgba(220, 38, 38, 0.2);
+        color: #b91c1c;
+        border: 1px solid rgba(220, 38, 38, 0.4);
+    }
+    
+    .source-tag-redfin:hover {
+        background-color: rgba(220, 38, 38, 0.4);
+    }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // State variables
+        let currentPage = 1;
+        let totalPages = 1;
+        let listings = [];
+        let sources = [];
+        let totalCount = 0;
+        let viewMode = 'table'; // 'table' or 'card'
+        
+        // DOM elements
+        const listingsContainer = document.getElementById('listings-container');
+        const sortBySelect = document.getElementById('sort-by');
+        const prevPageBtn = document.getElementById('prev-page');
+        const nextPageBtn = document.getElementById('next-page');
+        const pageInfo = document.getElementById('page-info');
+        const listingsCount = document.getElementById('listings-count');
+        const deleteAllListingsBtn = document.getElementById('delete-all-listings');
+        const tableViewBtn = document.getElementById('table-view-btn');
+        const cardViewBtn = document.getElementById('card-view-btn');
+        
+        // Initialize
+        fetchListings();
+        
+        // Event listeners
+        sortBySelect.addEventListener('change', () => {
+            fetchListings();
+        });
+        
+        prevPageBtn.addEventListener('click', () => {
+            if (currentPage > 1) {
+                currentPage--;
+                fetchListings();
+            }
+        });
+        
+        nextPageBtn.addEventListener('click', () => {
+            if (currentPage < totalPages) {
+                currentPage++;
+                fetchListings();
+            }
+        });
+        
+        deleteAllListingsBtn.addEventListener('click', () => {
+            deleteAllListings();
+        });
+
+        // View toggle buttons
+        tableViewBtn.addEventListener('click', () => {
+            if (viewMode !== 'table') {
+                viewMode = 'table';
+                updateViewToggleButtons();
+                renderListings();
+            }
+        });
+        
+        cardViewBtn.addEventListener('click', () => {
+            if (viewMode !== 'card') {
+                viewMode = 'card';
+                updateViewToggleButtons();
+                renderListings();
+            }
+        });
+        
+        // Update view toggle button states
+        function updateViewToggleButtons() {
+            if (viewMode === 'table') {
+                tableViewBtn.classList.remove('bg-white', 'text-gray-700');
+                tableViewBtn.classList.add('bg-indigo-600', 'text-white');
+                cardViewBtn.classList.remove('bg-indigo-600', 'text-white');
+                cardViewBtn.classList.add('bg-white', 'text-gray-700');
+            } else {
+                cardViewBtn.classList.remove('bg-white', 'text-gray-700');
+                cardViewBtn.classList.add('bg-indigo-600', 'text-white');
+                tableViewBtn.classList.remove('bg-indigo-600', 'text-white');
+                tableViewBtn.classList.add('bg-white', 'text-gray-700');
+            }
+        }
+        
+        // Fetch listings from API
+        function fetchListings() {
+            const sortBy = sortBySelect.value;
+            
+            const url = new URL('/api/listings', window.location.origin);
+            url.searchParams.append('page', currentPage);
+            url.searchParams.append('per_page', 20);
+            
+            if (sortBy) url.searchParams.append('sort_by', sortBy);
+            
+            listingsContainer.innerHTML = `
+                <div class="p-4 text-center">
+                    <p class="text-gray-500">Loading listings...</p>
+                </div>
+            `;
+            
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+                    listings = data.listings;
+                    totalPages = data.total_pages;
+                    sources = data.sources;
+                    totalCount = data.total_count;
+                    
+                    renderListings();
+                    updatePagination();
+                })
+                .catch(error => {
+                    console.error('Error fetching listings:', error);
+                    listingsContainer.innerHTML = `
+                        <div class="p-4 text-center">
+                            <p class="text-red-500">Error loading listings. Please try again.</p>
+                        </div>
+                    `;
+                });
+        }
+        
+        // Render listings in container
+        function renderListings() {
+            listingsContainer.innerHTML = '';
+            
+            if (listings.length === 0) {
+                listingsContainer.innerHTML = `
+                    <div class="p-4 text-center">
+                        <p class="text-gray-500">No listings found matching your criteria.</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            if (viewMode === 'table') {
+                renderTableView();
+            } else {
+                renderCardView();
+            }
+            
+            // Update count text
+            listingsCount.innerHTML = `
+                Showing <span class="font-medium">${listings.length}</span> of <span class="font-medium">${totalCount}</span> listings
+            `;
+        }
+
+        // Render listings as a table
+        function renderTableView() {
+            const table = document.createElement('table');
+            table.className = 'min-w-full divide-y divide-gray-200 text-sm';
+            
+            // Create table header
+            const thead = document.createElement('thead');
+            thead.className = 'bg-gray-50';
+            
+            // Get current sort field and direction
+            const currentSort = sortBySelect.value || 'date_desc';
+            const [sortField, sortDirection] = getSortFieldAndDirection(currentSort);
+            
+            // Create sortable column headers with responsive design
+            thead.innerHTML = `
+                <tr>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer sortable-header" data-sort="status">
+                        Status 
+                        ${getSortIcon('status', sortField, sortDirection)}
+                    </th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Image
+                    </th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer sortable-header" data-sort="title">
+                        Title
+                        ${getSortIcon('title', sortField, sortDirection)}
+                    </th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer sortable-header" data-sort="price">
+                        Price
+                        ${getSortIcon('price', sortField, sortDirection)}
+                    </th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer sortable-header" data-sort="address">
+                        Address
+                        ${getSortIcon('address', sortField, sortDirection)}
+                    </th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer sortable-header mobile-hidden" data-sort="bedrooms">
+                        Beds
+                        ${getSortIcon('bedrooms', sortField, sortDirection)}
+                    </th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer sortable-header mobile-hidden" data-sort="bathrooms">
+                        Baths
+                        ${getSortIcon('bathrooms', sortField, sortDirection)}
+                    </th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer sortable-header mobile-hidden" data-sort="source">
+                        Sources
+                        ${getSortIcon('source', sortField, sortDirection)}
+                    </th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer sortable-header mobile-hidden" data-sort="date">
+                        Date
+                        ${getSortIcon('date', sortField, sortDirection)}
+                    </th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Actions
+                    </th>
+                </tr>
+            `;
+            table.appendChild(thead);
+            
+            // Create table body
+            const tbody = document.createElement('tbody');
+            tbody.className = 'bg-white divide-y divide-gray-200';
+            
+            // Alternate row colors
+            listings.forEach((listing, index) => {
+                const row = document.createElement('tr');
+                row.className = index % 2 === 0 ? 'bg-white' : 'bg-gray-50';
+                
+                // Create status badge
+                let statusBadge = '';
+                if (listing.status === 'New!') {
+                    statusBadge = `<span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">New!</span>`;
+                } else if (listing.status === 'Updated') {
+                    statusBadge = `<span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-yellow-100 text-yellow-800">Updated</span>`;
+                } else {
+                    statusBadge = `<span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-gray-100 text-gray-800">-</span>`;
+                }
+                
+                // Create image element if available
+                const imageHtml = listing.image_url 
+                    ? `<img src="${listing.image_url}" alt="${listing.title}" class="h-12 w-16 object-cover rounded">` 
+                    : `<div class="h-12 w-16 bg-gray-200 flex items-center justify-center rounded"><span class="text-xs text-gray-500">No img</span></div>`;
+                
+                // Truncate title and address for mobile
+                const shortTitle = listing.title.length > 30 ? listing.title.substring(0, 27) + '...' : listing.title;
+                const shortAddress = listing.address && listing.address.length > 25 ? listing.address.substring(0, 22) + '...' : (listing.address || 'Address not available');
+                
+                // Generate source tags
+                let sourceTags = '';
+                if (listing.source_urls && Object.keys(listing.source_urls).length > 0) {
+                    for (const [source, url] of Object.entries(listing.source_urls)) {
+                        const sourceClass = source.toLowerCase().replace(/[^a-z0-9]/g, '');
+                        sourceTags += `<a href="${url}" target="_blank" class="source-tag source-tag-${sourceClass}" title="View on ${source}">${source}</a>`;
+                    }
+                } else {
+                    // Fallback to single source
+                    const sourceClass = listing.source.toLowerCase().replace(/[^a-z0-9]/g, '');
+                    let sourceUrl = listing.url || '#';
+                    sourceTags = `<a href="${sourceUrl}" target="_blank" class="source-tag source-tag-${sourceClass}" title="View on ${listing.source}">${listing.source}</a>`;
+                }
+                
+                row.innerHTML = `
+                    <td class="px-2 py-2 whitespace-nowrap text-xs font-medium">${statusBadge}</td>
+                    <td class="px-2 py-2 whitespace-nowrap">${imageHtml}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs font-medium text-gray-900">${shortTitle}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs text-gray-500">${formatPrice(listing.price)}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs text-gray-500">${shortAddress}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs text-gray-500 mobile-hidden">${listing.bedrooms || 0}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs text-gray-500 mobile-hidden">${listing.bathrooms || 0}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs mobile-hidden">${sourceTags}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs text-gray-500 mobile-hidden">${formatDate(listing.added_date)}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs font-medium flex gap-1">
+                        <a href="${listing.url}" target="_blank" class="text-indigo-600 hover:text-indigo-900">View</a>
+                        <button class="text-red-600 hover:text-red-900 delete-listing" data-id="${listing.id}">Delete</button>
+                    </td>
+                `;
+                
+                tbody.appendChild(row);
+            });
+            
+            table.appendChild(tbody);
+            
+            // Add table to container
+            const tableWrapper = document.createElement('div');
+            tableWrapper.className = 'shadow overflow-hidden border-b border-gray-200 sm:rounded-lg p-2 overflow-x-auto';
+            tableWrapper.appendChild(table);
+            listingsContainer.appendChild(tableWrapper);
+            
+            // Add sort event listeners to column headers
+            document.querySelectorAll('.sortable-header').forEach(header => {
+                header.addEventListener('click', (e) => {
+                    const field = e.currentTarget.dataset.sort;
+                    const [currentField, currentDirection] = getSortFieldAndDirection(sortBySelect.value);
+                    
+                    // Toggle direction if clicking the same column, otherwise default to ascending
+                    const newDirection = (field === currentField) 
+                        ? (currentDirection === 'asc' ? 'desc' : 'asc') 
+                        : 'asc';
+                    
+                    // Update the sort select and fetch listings with new sort
+                    sortBySelect.value = `${field}_${newDirection}`;
+                    fetchListings();
+                });
+            });
+
+            // Add delete event listeners
+            setupDeleteListeners();
+        }
+
+        // Render listings as cards
+        function renderCardView() {
+            const container = document.createElement('div');
+            container.className = 'p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4';
+            
+            listings.forEach(listing => {
+                // Create status badge
+                let statusBadge = '';
+                if (listing.status === 'New!') {
+                    statusBadge = `<span class="absolute top-2 right-2 px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">New!</span>`;
+                } else if (listing.status === 'Updated') {
+                    statusBadge = `<span class="absolute top-2 right-2 px-2 py-1 text-xs font-semibold rounded-full bg-yellow-100 text-yellow-800">Updated</span>`;
+                }
+                
+                // Create image element
+                const imageUrl = listing.image_url || 'https://via.placeholder.com/300x200?text=No+Image';
+                
+                // Format price and other details
+                const price = formatPrice(listing.price);
+                const address = listing.address || 'Address not available';
+                const beds = listing.bedrooms || '0';
+                const baths = listing.bathrooms || '0';
+                const date = formatDate(listing.added_date || listing.first_seen);
+                
+                // Generate source tags
+                let sourceTags = '';
+                if (listing.source_urls && Object.keys(listing.source_urls).length > 0) {
+                    for (const [source, url] of Object.entries(listing.source_urls)) {
+                        const sourceClass = source.toLowerCase().replace(/[^a-z0-9]/g, '');
+                        sourceTags += `<a href="${url}" target="_blank" class="source-tag source-tag-${sourceClass}" title="View on ${source}">${source}</a>`;
+                    }
+                } else {
+                    // Fallback to single source
+                    const sourceClass = listing.source.toLowerCase().replace(/[^a-z0-9]/g, '');
+                    let sourceUrl = listing.url || '#';
+                    sourceTags = `<a href="${sourceUrl}" target="_blank" class="source-tag source-tag-${sourceClass}" title="View on ${listing.source}">${listing.source}</a>`;
+                }
+                
+                // Create card
+                const card = document.createElement('div');
+                card.className = 'listing-card bg-white rounded-lg shadow-md overflow-hidden relative';
+                card.innerHTML = `
+                    ${statusBadge}
+                    <div class="h-48 overflow-hidden">
+                        <img src="${imageUrl}" alt="${listing.title}" class="w-full h-full object-cover">
+                    </div>
+                    <div class="p-4">
+                        <div class="flex justify-between items-start">
+                            <h3 class="font-semibold text-lg text-gray-900 truncate">${listing.title}</h3>
+                            <p class="text-lg font-bold text-indigo-600">${price}</p>
+                        </div>
+                        <p class="text-sm text-gray-500 mt-1 truncate">${address}</p>
+                        <div class="mt-2 flex items-center justify-between">
+                            <div class="flex items-center space-x-4">
+                                <span class="text-sm">${beds} Bed${beds !== '1' ? 's' : ''}</span>
+                                <span class="text-sm">${baths} Bath${baths !== '1' ? 's' : ''}</span>
+                            </div>
+                        </div>
+                        <div class="mt-2">
+                            <div class="flex flex-wrap gap-1 mt-2 p-1 border-t border-b border-gray-100">${sourceTags}</div>
+                        </div>
+                        <div class="mt-4 flex items-center justify-between border-t pt-2">
+                            <span class="text-xs text-gray-500">${date}</span>
+                            <div class="flex space-x-2">
+                                <a href="${listing.url}" target="_blank" class="text-xs text-indigo-600 hover:text-indigo-900">View</a>
+                                <button class="text-xs text-red-600 hover:text-red-900 delete-listing" data-id="${listing.id}">Delete</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                
+                container.appendChild(card);
+            });
+            
+            listingsContainer.appendChild(container);
+            
+            // Add delete event listeners
+            setupDeleteListeners();
+        }
+
+        // Set up delete event listeners for both view modes
+        function setupDeleteListeners() {
+            document.querySelectorAll('.delete-listing').forEach(button => {
+                button.addEventListener('click', (e) => {
+                    const id = e.target.dataset.id;
+                    deleteListing(id);
+                });
+            });
+        }
+        
+        // Update pagination controls
+        function updatePagination() {
+            pageInfo.textContent = `Page ${currentPage} of ${totalPages}`;
+            prevPageBtn.disabled = currentPage <= 1;
+            nextPageBtn.disabled = currentPage >= totalPages;
+        }
+        
+        // Delete a listing
+        function deleteListing(id) {
+            if (!confirm('Are you sure you want to delete this listing?')) {
+                return;
+            }
+            
+            fetch(`/api/listing/${id}`, {
+                method: 'DELETE',
+            })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        fetchListings(); // Refresh listings
+                    } else {
+                        alert('Failed to delete listing');
+                    }
+                })
+                .catch(error => {
+                    console.error('Error deleting listing:', error);
+                    alert('An error occurred while deleting the listing');
+                });
+        }
+        
+        // Delete all listings
+        function deleteAllListings() {
+            if (!confirm('WARNING: This will delete ALL listings. This action cannot be undone. Are you absolutely sure?')) {
+                return;
+            }
+            
+            fetch('/api/clear-all-listings', {
+                method: 'DELETE',
+            })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        alert(`Successfully deleted ${data.count} listings`);
+                        fetchListings(); // Refresh listings
+                    } else {
+                        alert('Failed to delete all listings');
+                    }
+                })
+                .catch(error => {
+                    console.error('Error deleting all listings:', error);
+                    alert('An error occurred while deleting all listings');
+                });
+        }
+        
+        // Helper functions
+        function formatPrice(price) {
+            if (!price) return 'Price not available';
+            return price; // Return the price as is since it's already formatted in the database
+        }
+        
+        function formatDate(dateString) {
+            if (!dateString) return '';
+            const date = new Date(dateString);
+            return new Intl.DateTimeFormat('en-US', {
+                month: 'short',
+                day: 'numeric'
+            }).format(date);
+        }
+        
+        // Helper function to get sort icon based on current sort
+        function getSortIcon(field, currentField, currentDirection) {
+            if (field !== currentField) {
+                return '<span class="ml-1 text-gray-400">↕</span>';
+            }
+            
+            return currentDirection === 'asc' 
+                ? '<span class="ml-1 text-blue-500">↑</span>' 
+                : '<span class="ml-1 text-blue-500">↓</span>';
+        }
+        
+        // Helper function to parse sort_by value into field and direction
+        function getSortFieldAndDirection(sortValue) {
+            if (!sortValue) return ['date', 'desc'];
+            
+            const parts = sortValue.split('_');
+            if (parts.length >= 2 && (parts[parts.length-1] === 'asc' || parts[parts.length-1] === 'desc')) {
+                const direction = parts.pop();
+                const field = parts.join('_');
+                return [field, direction];
+            }
+            
+            // Default fallback
+            return [sortValue, 'desc'];
+        }
+    });
+</script>
+{% endblock %} 

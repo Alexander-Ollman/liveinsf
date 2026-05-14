@@ -1,0 +1,10 @@
+Flask
+Flask-SocketIO
+pandas
+selenium
+beautifulsoup4
+webdriver-manager
+python-engineio
+python-socketio
+gevent
+gevent-websocket

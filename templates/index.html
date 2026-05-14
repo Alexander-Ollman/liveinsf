@@ -1,0 +1,545 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard | House Hunting{% endblock %}
+
+{% block content %}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Stats Cards -->
+    <div class="bg-white rounded-lg shadow p-6">
+        <div class="flex items-center">
+            <div class="bg-indigo-100 p-3 rounded-full">
+                <i class="fas fa-home text-indigo-600 text-2xl"></i>
+            </div>
+            <div class="ml-4">
+                <h2 class="text-gray-500 text-sm">Total Listings</h2>
+                <p id="dashboard-total" class="text-3xl font-semibold text-gray-800">{{ counts.total }}</p>
+            </div>
+        </div>
+    </div>
+    <div class="bg-white rounded-lg shadow p-6">
+        <div class="flex items-center">
+            <div class="bg-blue-100 p-3 rounded-full">
+                <i class="fas fa-globe text-blue-600 text-2xl"></i>
+            </div>
+            <div class="ml-4">
+                <h2 class="text-gray-500 text-sm">Craigslist Listings</h2>
+                <p id="dashboard-craigslist" class="text-3xl font-semibold text-gray-800">{{ counts.craigslist }}</p>
+            </div>
+        </div>
+    </div>
+    <div class="bg-white rounded-lg shadow p-6">
+        <div class="flex items-center">
+            <div class="bg-amber-100 p-3 rounded-full">
+                <i class="fas fa-building text-amber-600 text-2xl"></i>
+            </div>
+            <div class="ml-4">
+                <h2 class="text-gray-500 text-sm">Apartments.com Listings</h2>
+                <p id="dashboard-apartments" class="text-3xl font-semibold text-gray-800">{{ counts.apartments }}</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Zillow Stats Card -->
+<div class="mt-6">
+    <div class="bg-white rounded-lg shadow p-6">
+        <div class="flex items-center">
+            <div class="bg-purple-100 p-3 rounded-full">
+                <i class="fas fa-home text-purple-600 text-2xl"></i>
+            </div>
+            <div class="ml-4">
+                <h2 class="text-gray-500 text-sm">Zillow Listings</h2>
+                <p id="dashboard-zillow" class="text-3xl font-semibold text-gray-800">{{ counts.zillow }}</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Market Statistics -->
+<div class="mt-8 bg-white rounded-lg shadow">
+    <div class="p-6">
+        <h2 class="text-xl font-semibold text-gray-800 mb-4">Market Statistics</h2>
+        
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- Price Statistics -->
+            <div>
+                <h3 class="text-lg font-medium text-gray-800 mb-3">Price Distribution</h3>
+                <div class="space-y-4">
+                    <div>
+                        <div class="flex justify-between text-sm text-gray-600 mb-1">
+                            <span>Average Price</span>
+                            <span id="avg-price" class="font-medium">$0</span>
+                        </div>
+                        <div class="flex justify-between text-sm text-gray-600 mb-1">
+                            <span>Median Price</span>
+                            <span id="median-price" class="font-medium">$0</span>
+                        </div>
+                        <div class="flex justify-between text-sm text-gray-600 mb-1">
+                            <span>Price Range</span>
+                            <span id="price-range" class="font-medium">$0 - $0</span>
+                        </div>
+                    </div>
+                    <div class="h-40 w-full">
+                        <canvas id="price-chart"></canvas>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Bedroom/Bathroom Statistics -->
+            <div>
+                <h3 class="text-lg font-medium text-gray-800 mb-3">Property Types</h3>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <h4 class="text-sm font-medium text-gray-700 mb-2">Bedrooms</h4>
+                        <div class="space-y-2" id="bedroom-stats">
+                            <div class="flex items-center">
+                                <span class="w-24 text-xs text-gray-500">Loading...</span>
+                                <div class="w-full bg-gray-200 rounded-full h-2">
+                                    <div class="bg-indigo-500 h-2 rounded-full" style="width: 0%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <h4 class="text-sm font-medium text-gray-700 mb-2">Bathrooms</h4>
+                        <div class="space-y-2" id="bathroom-stats">
+                            <div class="flex items-center">
+                                <span class="w-24 text-xs text-gray-500">Loading...</span>
+                                <div class="w-full bg-gray-200 rounded-full h-2">
+                                    <div class="bg-indigo-500 h-2 rounded-full" style="width: 0%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="mt-4">
+                    <h4 class="text-sm font-medium text-gray-700 mb-2">Top Neighborhoods</h4>
+                    <div class="space-y-2" id="neighborhood-stats">
+                        <div class="flex items-center">
+                            <span class="w-32 text-xs text-gray-500 truncate">Loading...</span>
+                            <div class="w-full bg-gray-200 rounded-full h-2">
+                                <div class="bg-indigo-500 h-2 rounded-full" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Scraping Progress -->
+<div class="mt-8 bg-white rounded-lg shadow">
+    <div class="p-6">
+        <h2 class="text-xl font-semibold text-gray-800 mb-4">Scraping Progress</h2>
+        
+        <!-- Craigslist Progress -->
+        <div class="mb-4">
+            <div class="flex justify-between items-center mb-1">
+                <div class="flex items-center">
+                    <i class="fas fa-globe text-blue-500 mr-2"></i>
+                    <span class="font-medium">Craigslist</span>
+                </div>
+                <span id="craigslist-progress-text" class="text-sm text-gray-500">0/0 (0%)</span>
+            </div>
+            <div class="w-full bg-gray-200 rounded-full h-2.5">
+                <div id="craigslist-progress" class="bg-blue-500 h-2.5 rounded-full" style="width: 0%"></div>
+            </div>
+        </div>
+        
+        <!-- Apartments.com Progress -->
+        <div class="mb-4">
+            <div class="flex justify-between items-center mb-1">
+                <div class="flex items-center">
+                    <i class="fas fa-building text-amber-500 mr-2"></i>
+                    <span class="font-medium">Apartments.com</span>
+                </div>
+                <span id="apartments-progress-text" class="text-sm text-gray-500">0/0 (0%)</span>
+            </div>
+            <div class="w-full bg-gray-200 rounded-full h-2.5">
+                <div id="apartments-progress" class="bg-amber-500 h-2.5 rounded-full" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <!-- Zillow Progress -->
+        <div>
+            <div class="flex justify-between items-center mb-1">
+                <div class="flex items-center">
+                    <i class="fas fa-home text-purple-500 mr-2"></i>
+                    <span class="font-medium">Zillow</span>
+                </div>
+                <span id="zillow-progress-text" class="text-sm text-gray-500">0/0 (0%)</span>
+            </div>
+            <div class="w-full bg-gray-200 rounded-full h-2.5">
+                <div id="zillow-progress" class="bg-purple-500 h-2.5 rounded-full" style="width: 0%"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Log Console -->
+<div class="mt-8 bg-white rounded-lg shadow">
+    <div class="p-6">
+        <h2 class="text-xl font-semibold text-gray-800 mb-4">Log Console</h2>
+        <div id="log-container" class="bg-gray-800 text-gray-200 p-4 rounded h-64 overflow-y-auto font-mono text-sm">
+            <div class="py-1">
+                <span class="text-gray-500">[System]</span> Ready to start scraping...
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Recently Added Listings -->
+<div class="mt-8 bg-white rounded-lg shadow">
+    <div class="p-6">
+        <div class="flex justify-between items-center mb-4">
+            <h2 class="text-xl font-semibold text-gray-800">Recently Added Listings</h2>
+            <a href="/listings" class="text-indigo-600 hover:text-indigo-800 text-sm">
+                View All <i class="fas fa-arrow-right ml-1"></i>
+            </a>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Title</th>
+                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Price</th>
+                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Address</th>
+                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Source</th>
+                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Added</th>
+                    </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-gray-200" id="recent-listings">
+                    <!-- This will be populated by JavaScript -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block head %}
+<!-- Chart.js for rendering charts -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    // Make sure Chart.js is loaded
+    window.addEventListener('load', function() {
+        if (typeof Chart === 'undefined') {
+            console.error('Chart.js failed to load properly');
+        } else {
+            console.log('Chart.js loaded successfully');
+        }
+    });
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Additional dashboard-specific script
+    document.addEventListener('DOMContentLoaded', function() {
+        // Use the global connection helper
+        const socket = window.createSocketConnection();
+        let priceChart = null;
+        
+        // Fetch market statistics
+        fetchMarketStats();
+        
+        // Update dashboard stats
+        socket.on('counts_update', function(data) {
+            document.getElementById('dashboard-total').textContent = data.total;
+            document.getElementById('dashboard-craigslist').textContent = data.craigslist;
+            document.getElementById('dashboard-apartments').textContent = data.apartments;
+            document.getElementById('dashboard-zillow').textContent = data.zillow;
+            
+            // Re-fetch market stats when counts update
+            fetchMarketStats();
+        });
+        
+        // Update scraping progress
+        socket.on('progress_update', function(data) {
+            console.log('Progress update received:', data);
+            
+            const source = data.source.toLowerCase();
+            const processed = data.processed || 0;
+            const total = data.total || 0;
+            const percentage = total > 0 ? Math.round((processed / total) * 100) : 0;
+            
+            // Update progress bar and text based on source
+            if (source === 'craigslist') {
+                document.getElementById('craigslist-progress').style.width = `${percentage}%`;
+                document.getElementById('craigslist-progress-text').textContent = 
+                    `${processed}/${total} (${percentage}%)`;
+            } else if (source === 'apartments.com' || source === 'apartments') {
+                document.getElementById('apartments-progress').style.width = `${percentage}%`;
+                document.getElementById('apartments-progress-text').textContent = 
+                    `${processed}/${total} (${percentage}%)`;
+            } else if (source === 'zillow') {
+                document.getElementById('zillow-progress').style.width = `${percentage}%`;
+                document.getElementById('zillow-progress-text').textContent = 
+                    `${processed}/${total} (${percentage}%)`;
+            }
+        });
+        
+        // Update log console
+        socket.on('log_update', function(data) {
+            const logContainer = document.getElementById('log-container');
+            const logEntry = document.createElement('div');
+            logEntry.className = 'py-1';
+            logEntry.innerHTML = `<span class="text-gray-500">[${data.timestamp}]</span> ${data.message}`;
+            
+            // Add log entry and scroll to bottom
+            logContainer.appendChild(logEntry);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        });
+        
+        // Listen for scraping status
+        socket.on('scraping_status', function(data) {
+            console.log('Scraping status:', data);
+            // You can use this to show a global scraping status indicator if needed
+        });
+        
+        // Function to fetch market statistics
+        function fetchMarketStats() {
+            console.log('Fetching market statistics...');
+            
+            fetch('/api/statistics')
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error(`Server responded with ${response.status}`);
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    console.log('Market statistics received successfully');
+                    
+                    try {
+                        // Update price statistics
+                        document.getElementById('avg-price').textContent = formatCurrency(data.avg_price);
+                        document.getElementById('median-price').textContent = formatCurrency(data.median_price);
+                        document.getElementById('price-range').textContent = 
+                            `${formatCurrency(data.min_price)} - ${formatCurrency(data.max_price)}`;
+                        
+                        // Update price chart
+                        updatePriceChart(data.price_distribution);
+                        
+                        // Update bedroom statistics
+                        updatePropertyStats('bedroom-stats', data.bedroom_distribution);
+                        
+                        // Update bathroom statistics
+                        updatePropertyStats('bathroom-stats', data.bathroom_distribution);
+                        
+                        // Update neighborhood statistics
+                        updateNeighborhoodStats(data.neighborhood_distribution);
+                    } catch (err) {
+                        console.error('Error updating UI with statistics:', err);
+                    }
+                })
+                .catch(error => {
+                    console.error('Error fetching market statistics:', error);
+                    
+                    // Show error in UI
+                    const priceChartContainer = document.getElementById('price-chart').parentElement;
+                    if (priceChartContainer) {
+                        priceChartContainer.innerHTML = `
+                            <div class="flex items-center justify-center h-full w-full bg-gray-100 rounded p-4">
+                                <p class="text-red-500 text-sm">Error loading chart: ${error.message}</p>
+                            </div>
+                        `;
+                    }
+                });
+        }
+        
+        // Update price chart
+        function updatePriceChart(priceData) {
+            try {
+                const chartCanvas = document.getElementById('price-chart');
+                
+                if (!chartCanvas) {
+                    console.error('Price chart canvas element not found');
+                    return;
+                }
+                
+                if (typeof chartCanvas.getContext !== 'function') {
+                    console.error('Canvas element does not support getContext method');
+                    return;
+                }
+                
+                const ctx = chartCanvas.getContext('2d');
+                
+                // Make sure Chart is available
+                if (typeof Chart === 'undefined') {
+                    console.error('Chart.js library not loaded');
+                    return;
+                }
+                
+                // Destroy existing chart if it exists
+                if (priceChart) {
+                    priceChart.destroy();
+                }
+                
+                // Create new chart
+                priceChart = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: priceData.map(d => d.range),
+                        datasets: [{
+                            label: 'Listings',
+                            data: priceData.map(d => d.count),
+                            backgroundColor: 'rgba(79, 70, 229, 0.6)',
+                            borderColor: 'rgba(79, 70, 229, 1)',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                display: false
+                            }
+                        },
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                ticks: {
+                                    precision: 0
+                                }
+                            }
+                        }
+                    }
+                });
+            } catch (err) {
+                console.error('Error creating price chart:', err);
+            }
+        }
+        
+        // Update property statistics (bedrooms/bathrooms)
+        function updatePropertyStats(elementId, data) {
+            const container = document.getElementById(elementId);
+            container.innerHTML = '';
+            
+            // Find the maximum count for percentage calculation
+            const maxCount = Math.max(...data.map(d => d.count));
+            
+            // Create the bars
+            data.forEach(item => {
+                const percentage = (item.count / maxCount) * 100;
+                
+                const itemDiv = document.createElement('div');
+                itemDiv.className = 'flex items-center';
+                itemDiv.innerHTML = `
+                    <span class="w-24 text-xs text-gray-500">${item.value} (${item.count})</span>
+                    <div class="w-full bg-gray-200 rounded-full h-2">
+                        <div class="bg-indigo-500 h-2 rounded-full" style="width: ${percentage}%"></div>
+                    </div>
+                `;
+                container.appendChild(itemDiv);
+            });
+        }
+        
+        // Update neighborhood statistics
+        function updateNeighborhoodStats(data) {
+            const container = document.getElementById('neighborhood-stats');
+            container.innerHTML = '';
+            
+            // Only show top 5 neighborhoods
+            const topNeighborhoods = data.slice(0, 5);
+            
+            // Find the maximum count for percentage calculation
+            const maxCount = Math.max(...topNeighborhoods.map(d => d.count));
+            
+            // Create the bars
+            topNeighborhoods.forEach(item => {
+                const percentage = (item.count / maxCount) * 100;
+                
+                const itemDiv = document.createElement('div');
+                itemDiv.className = 'flex items-center';
+                itemDiv.innerHTML = `
+                    <span class="w-32 text-xs text-gray-500 truncate" title="${item.neighborhood}">${item.neighborhood} (${item.count})</span>
+                    <div class="w-full bg-gray-200 rounded-full h-2">
+                        <div class="bg-indigo-500 h-2 rounded-full" style="width: ${percentage}%"></div>
+                    </div>
+                `;
+                container.appendChild(itemDiv);
+            });
+        }
+        
+        // Helper function to format currency
+        function formatCurrency(value) {
+            return new Intl.NumberFormat('en-US', {
+                style: 'currency',
+                currency: 'USD',
+                maximumFractionDigits: 0
+            }).format(value);
+        }
+        
+        // Update recent listings when a new listing is added
+        socket.on('new_listing', function(listing) {
+            const recentListings = document.getElementById('recent-listings');
+            const row = document.createElement('tr');
+            
+            // Limit to 5 recent listings
+            if (recentListings.children.length >= 5) {
+                recentListings.removeChild(recentListings.lastChild);
+            }
+            
+            // Create source badge
+            let sourceBadge = '';
+            if (listing.source === 'Craigslist') {
+                sourceBadge = '<span class="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-800">Craigslist</span>';
+            } else {
+                sourceBadge = '<span class="px-2 py-1 text-xs rounded-full bg-amber-100 text-amber-800">Apartments.com</span>';
+            }
+            
+            row.innerHTML = `
+                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                    <a href="${listing.link}" target="_blank" class="hover:text-indigo-600">
+                        ${listing.title}
+                    </a>
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${listing.price}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${listing.address}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${sourceBadge}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${listing.first_seen || listing.added_date}</td>
+            `;
+            
+            recentListings.insertBefore(row, recentListings.firstChild);
+        });
+        
+        // Initial load of recent listings
+        fetch('/api/listings?per_page=5')
+            .then(response => response.json())
+            .then(data => {
+                const recentListings = document.getElementById('recent-listings');
+                recentListings.innerHTML = '';
+                
+                data.listings.forEach(listing => {
+                    const row = document.createElement('tr');
+                    
+                    // Create source badge
+                    let sourceBadge = '';
+                    if (listing.source === 'Craigslist') {
+                        sourceBadge = '<span class="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-800">Craigslist</span>';
+                    } else {
+                        sourceBadge = '<span class="px-2 py-1 text-xs rounded-full bg-amber-100 text-amber-800">Apartments.com</span>';
+                    }
+                    
+                    row.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                            <a href="${listing.url}" target="_blank" class="hover:text-indigo-600">
+                                ${listing.title}
+                            </a>
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${listing.price}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${listing.address}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${sourceBadge}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${listing.first_seen || listing.added_date}</td>
+                    `;
+                    
+                    recentListings.appendChild(row);
+                });
+            });
+    });
+</script>
+{% endblock %} 

@@ -1,0 +1,338 @@
+{% extends "base.html" %}
+
+{% block title %}Recently Removed Listings - House Hunting{% endblock %}
+
+{% block header %}Recently Removed Listings{% endblock %}
+
+{% block content %}
+<div class="container mx-auto px-4 py-8">
+    <h1 class="text-3xl font-bold mb-6">Recently Removed Listings</h1>
+    
+    <div class="bg-white rounded-lg shadow-md overflow-hidden mb-6">
+        <div class="p-4 border-b border-gray-200 flex flex-wrap justify-between items-center gap-2">
+            <h2 class="text-xl font-semibold">Listings Removed from Craigslist</h2>
+            <div class="flex flex-wrap gap-2">
+                <button id="check-removed-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 px-4 rounded text-sm">
+                    Check for Removed Listings
+                </button>
+                <button id="clear-all-btn" class="bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded text-sm">
+                    Clear All
+                </button>
+            </div>
+        </div>
+        
+        <div id="removed-container" class="min-h-[400px]">
+            <div class="p-4 text-center">
+                <p class="text-gray-500">Loading removed listings...</p>
+            </div>
+        </div>
+        
+        <!-- Pagination -->
+        <div class="border-t border-gray-200 px-4 py-4 sm:px-6 flex items-center justify-between">
+            <div class="hidden sm:block">
+                <p id="removed-count" class="text-sm text-gray-700">
+                    Showing <span class="font-medium">0</span> of <span class="font-medium">0</span> removed listings
+                </p>
+            </div>
+            <div class="flex flex-1 justify-between sm:justify-end space-x-2">
+                <button id="prev-page" class="relative inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                    Previous
+                </button>
+                <span id="page-info" class="text-sm py-2">Page 1 of 1</span>
+                <button id="next-page" class="relative inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                    Next
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // State variables
+        let currentPage = 1;
+        let totalPages = 1;
+        let removedListings = [];
+        let totalCount = 0;
+        
+        // DOM elements
+        const removedContainer = document.getElementById('removed-container');
+        const clearAllBtn = document.getElementById('clear-all-btn');
+        const checkRemovedBtn = document.getElementById('check-removed-btn');
+        const prevPageBtn = document.getElementById('prev-page');
+        const nextPageBtn = document.getElementById('next-page');
+        const pageInfo = document.getElementById('page-info');
+        const removedCount = document.getElementById('removed-count');
+        
+        // Initialize
+        fetchRemovedListings();
+        
+        // Event listeners
+        prevPageBtn.addEventListener('click', () => {
+            if (currentPage > 1) {
+                currentPage--;
+                fetchRemovedListings();
+            }
+        });
+        
+        nextPageBtn.addEventListener('click', () => {
+            if (currentPage < totalPages) {
+                currentPage++;
+                fetchRemovedListings();
+            }
+        });
+        
+        clearAllBtn.addEventListener('click', () => {
+            if (confirm('Are you sure you want to permanently delete all removed listings?')) {
+                clearAllRemovedListings();
+            }
+        });
+        
+        checkRemovedBtn.addEventListener('click', () => {
+            checkForRemovedListings();
+        });
+        
+        // Fetch removed listings from API
+        function fetchRemovedListings() {
+            const url = new URL('/api/removed-listings', window.location.origin);
+            url.searchParams.append('page', currentPage);
+            url.searchParams.append('per_page', 20);
+            
+            removedContainer.innerHTML = `
+                <div class="p-4 text-center">
+                    <p class="text-gray-500">Loading removed listings...</p>
+                </div>
+            `;
+            
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+                    removedListings = data.removed_listings;
+                    totalPages = data.total_pages;
+                    totalCount = data.total_count;
+                    
+                    renderRemovedListings();
+                    updatePagination();
+                })
+                .catch(error => {
+                    console.error('Error fetching removed listings:', error);
+                    removedContainer.innerHTML = `
+                        <div class="p-4 text-center">
+                            <p class="text-red-500">Error loading removed listings. Please try again.</p>
+                        </div>
+                    `;
+                });
+        }
+        
+        // Render removed listings in container
+        function renderRemovedListings() {
+            removedContainer.innerHTML = '';
+            
+            if (removedListings.length === 0) {
+                removedContainer.innerHTML = `
+                    <div class="p-4 text-center">
+                        <p class="text-gray-500">No removed listings found.</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            const table = document.createElement('table');
+            table.className = 'min-w-full divide-y divide-gray-200 text-sm';
+            
+            // Create table header
+            const thead = document.createElement('thead');
+            thead.className = 'bg-gray-50';
+            thead.innerHTML = `
+                <tr>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Title</th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Image</th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Price</th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Address</th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider mobile-hidden">Source</th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider mobile-hidden">Removal Date</th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider mobile-hidden">Reason</th>
+                    <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                </tr>
+            `;
+            table.appendChild(thead);
+            
+            // Create table body
+            const tbody = document.createElement('tbody');
+            tbody.className = 'bg-white divide-y divide-gray-200';
+            
+            // Alternate row colors
+            removedListings.forEach((listing, index) => {
+                const row = document.createElement('tr');
+                row.className = index % 2 === 0 ? 'bg-white' : 'bg-gray-50';
+                
+                // Format the removal date
+                const removalDate = listing.removal_date ? formatDate(listing.removal_date) : 'Unknown';
+                
+                // Create image element if available
+                const imageHtml = listing.image_url 
+                    ? `<img src="${listing.image_url}" alt="${listing.title}" class="h-12 w-16 object-cover rounded">` 
+                    : `<div class="h-12 w-16 bg-gray-200 flex items-center justify-center rounded"><span class="text-xs text-gray-500">No img</span></div>`;
+                
+                // Truncate text for smaller screens
+                const shortTitle = listing.title.length > 30 ? listing.title.substring(0, 27) + '...' : listing.title;
+                const shortAddress = listing.address && listing.address.length > 25 ? listing.address.substring(0, 22) + '...' : (listing.address || 'Address not available');
+                const shortReason = listing.reason && listing.reason.length > 15 ? listing.reason.substring(0, 12) + '...' : (listing.reason || 'N/A');
+                
+                row.innerHTML = `
+                    <td class="px-2 py-2 whitespace-nowrap text-xs font-medium text-gray-900">${shortTitle}</td>
+                    <td class="px-2 py-2 whitespace-nowrap">${imageHtml}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs text-gray-500">${listing.price || 'N/A'}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs text-gray-500">${shortAddress}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs text-gray-500 mobile-hidden">${listing.source}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs text-gray-500 mobile-hidden">${removalDate}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs text-gray-500 mobile-hidden">${shortReason}</td>
+                    <td class="px-2 py-2 whitespace-nowrap text-xs font-medium">
+                        <div class="flex flex-wrap gap-1">
+                            <a href="${listing.url}" target="_blank" class="text-indigo-600 hover:text-indigo-900">View</a>
+                            <button class="text-red-600 hover:text-red-900 delete-removed-btn" data-id="${listing.id}">Delete</button>
+                        </div>
+                    </td>
+                `;
+                
+                tbody.appendChild(row);
+            });
+            
+            table.appendChild(tbody);
+            
+            // Add table to container
+            const tableWrapper = document.createElement('div');
+            tableWrapper.className = 'shadow overflow-hidden border-b border-gray-200 sm:rounded-lg p-2 overflow-x-auto';
+            tableWrapper.appendChild(table);
+            removedContainer.appendChild(tableWrapper);
+            
+            // Add delete event listeners
+            document.querySelectorAll('.delete-removed-btn').forEach(button => {
+                button.addEventListener('click', (e) => {
+                    const id = e.target.dataset.id;
+                    deleteRemovedListing(id);
+                });
+            });
+            
+            // Update count text
+            removedCount.innerHTML = `
+                Showing <span class="font-medium">${removedListings.length}</span> of <span class="font-medium">${totalCount}</span> removed listings
+            `;
+        }
+        
+        // Update pagination controls
+        function updatePagination() {
+            pageInfo.textContent = `Page ${currentPage} of ${totalPages}`;
+            prevPageBtn.disabled = currentPage <= 1;
+            nextPageBtn.disabled = currentPage >= totalPages;
+        }
+        
+        // Delete a single removed listing
+        function deleteRemovedListing(id) {
+            if (!confirm('Are you sure you want to permanently delete this listing?')) {
+                return;
+            }
+            
+            fetch(`/api/removed-listing/${id}`, {
+                method: 'DELETE',
+            })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        fetchRemovedListings(); // Refresh listings
+                    } else {
+                        alert('Failed to delete listing');
+                    }
+                })
+                .catch(error => {
+                    console.error('Error deleting listing:', error);
+                    alert('An error occurred while deleting the listing');
+                });
+        }
+        
+        // Clear all removed listings
+        function clearAllRemovedListings() {
+            fetch('/api/clear-removed-listings', {
+                method: 'DELETE',
+            })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        fetchRemovedListings(); // Refresh with empty list
+                    } else {
+                        alert('Failed to clear listings');
+                    }
+                })
+                .catch(error => {
+                    console.error('Error clearing listings:', error);
+                    alert('An error occurred while clearing the listings');
+                });
+        }
+        
+        // Helper function to format dates
+        function formatDate(dateString) {
+            if (!dateString) return '';
+            const date = new Date(dateString);
+            return new Intl.DateTimeFormat('en-US', {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            }).format(date);
+        }
+        
+        // Check for removed listings
+        function checkForRemovedListings() {
+            // Show loading state on button
+            checkRemovedBtn.disabled = true;
+            checkRemovedBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Checking...';
+            
+            fetch('/api/check-removed', {
+                method: 'POST',
+            })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        // Show result message
+                        const message = data.removed_count > 0 
+                            ? `Found and moved ${data.removed_count} removed listings!` 
+                            : 'No new removed listings found.';
+                            
+                        // Create a notification with the message
+                        const notification = document.createElement('div');
+                        notification.className = 'fixed top-4 right-4 z-50 p-4 bg-gray-800 text-white rounded-lg shadow-lg';
+                        notification.innerHTML = `
+                            <p>${message}</p>
+                        `;
+                        document.body.appendChild(notification);
+                        
+                        // Remove notification after 3 seconds
+                        setTimeout(() => {
+                            notification.classList.add('opacity-0', 'transition-opacity', 'duration-500');
+                            setTimeout(() => {
+                                document.body.removeChild(notification);
+                            }, 500);
+                        }, 3000);
+                        
+                        // Refresh the listings
+                        fetchRemovedListings();
+                    } else {
+                        alert('Failed to check for removed listings');
+                    }
+                })
+                .catch(error => {
+                    console.error('Error checking for removed listings:', error);
+                    alert('An error occurred while checking for removed listings');
+                })
+                .finally(() => {
+                    // Reset button state
+                    checkRemovedBtn.disabled = false;
+                    checkRemovedBtn.innerHTML = 'Check for Removed Listings';
+                });
+        }
+    });
+</script>
+{% endblock %} 

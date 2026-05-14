@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.python-version
+
+# Environment / secrets
+.env
+.env.local
+*.local
+
+# Legacy SQLite data (Postgres is source of truth now)
+listings.db
+*.xlsx
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Docker / build artifacts
+.docker/
+*.pid
