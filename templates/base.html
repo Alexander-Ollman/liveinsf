@@ -2,241 +2,91 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>{% block title %}House Hunting Dashboard{% endblock %}</title>
-    <!-- Tailwind CSS -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}liveinsf{% endblock %}</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Font Awesome -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
-    <!-- Socket.io -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.6.1/socket.io.min.js"></script>
-    <!-- WebSocket connection setup -->
-    <script>
-        // Configure global Socket.IO connection options
-        window.socketOptions = {
-            transports: ['websocket', 'polling'],
-            forceNew: true,
-            reconnectionAttempts: 5,
-            timeout: 10000,
-            autoConnect: true
-        };
-        
-        // Helper function to create socket connections with these options
-        window.createSocketConnection = function() {
-            const socket = io(window.socketOptions);
-            
-            // Handle connection events
-            socket.on('connect', function() {
-                console.log('Socket.IO connected successfully using ' + socket.io.engine.transport.name);
-                // Try to upgrade to WebSocket if initially connected with polling
-                if (socket.io.engine.transport.name !== 'websocket') {
-                    socket.io.engine.on('upgrade', function() {
-                        console.log('Socket.IO transport upgraded to ' + socket.io.engine.transport.name);
-                    });
-                }
-            });
-            
-            socket.on('connect_error', function(err) {
-                console.log('Socket.IO connection error: ' + err.message);
-            });
-            
-            return socket;
-        };
-    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <style>
-        .sidebar-active {
-            background-color: rgba(79, 70, 229, 0.1);
-            color: #4F46E5;
-            border-left: 3px solid #4F46E5;
-        }
-        /* Custom scrollbar */
-        ::-webkit-scrollbar {
-            width: 8px;
-            height: 8px;
-        }
-        ::-webkit-scrollbar-track {
-            background: #f1f1f1;
-            border-radius: 10px;
-        }
-        ::-webkit-scrollbar-thumb {
-            background: #888;
-            border-radius: 10px;
-        }
-        ::-webkit-scrollbar-thumb:hover {
-            background: #555;
-        }
-        
-        /* Responsive adjustments */
-        @media (max-width: 768px) {
-            .mobile-hidden {
-                display: none;
-            }
-        }
-        
-        /* Handle overflow on tables */
-        .table-responsive {
-            overflow-x: auto;
-            -webkit-overflow-scrolling: touch;
-        }
-        
-        /* Fix for content size on small screens */
-        html, body {
-            width: 100%;
-            overflow-x: hidden;
-        }
-
-        /* Consistent container width and padding */
-        .content-container {
-            width: 100%;
-            max-width: 100%;
-            padding-left: 1rem;
-            padding-right: 1rem;
-            margin-left: auto;
-            margin-right: auto;
-        }
-        @media (min-width: 640px) {
-            .content-container {
-                padding-left: 1.5rem;
-                padding-right: 1.5rem;
-            }
-        }
-        @media (min-width: 1024px) {
-            .content-container {
-                padding-left: 2rem;
-                padding-right: 2rem;
-            }
-        }
+        .sidebar-active { background-color: rgba(79, 70, 229, 0.1); color: #4F46E5; border-left: 3px solid #4F46E5; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-thumb { background: #888; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #555; }
     </style>
     {% block head %}{% endblock %}
 </head>
 <body class="bg-gray-100 min-h-screen">
     <div class="flex flex-col md:flex-row">
-        <!-- Sidebar -->
         <div class="fixed inset-y-0 left-0 w-64 bg-white shadow-md z-10 transition-transform duration-300 transform -translate-x-full md:translate-x-0" id="sidebar">
             <div class="p-6 border-b border-gray-200">
-                <h1 class="text-xl font-semibold text-gray-800">House Hunting</h1>
-                <p class="text-sm text-gray-500">Rental Listings Dashboard</p>
+                <h1 class="text-xl font-semibold text-gray-800">liveinsf</h1>
+                <p class="text-sm text-gray-500">SF rental listings</p>
             </div>
             <nav class="mt-6">
                 <ul>
                     <li>
-                        <a href="/" class="flex items-center px-6 py-3 text-gray-600 hover:bg-indigo-50 hover:text-indigo-600 transition-colors duration-200 {{ 'sidebar-active' if request.path == '/' else '' }}">
-                            <i class="fas fa-tachometer-alt w-5 h-5 mr-3"></i>
-                            <span>Dashboard</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="/listings" class="flex items-center px-6 py-3 text-gray-600 hover:bg-indigo-50 hover:text-indigo-600 transition-colors duration-200 {{ 'sidebar-active' if request.path == '/listings' else '' }}">
-                            <i class="fas fa-list w-5 h-5 mr-3"></i>
+                        <a href="/listings" class="flex items-center px-6 py-3 text-gray-600 hover:bg-indigo-50 hover:text-indigo-600 {{ 'sidebar-active' if request.path == '/listings' else '' }}">
+                            <i class="fa-solid fa-list w-5 h-5 mr-3"></i>
                             <span>All Listings</span>
                         </a>
                     </li>
                     <li>
-                        <a href="/removed" class="flex items-center px-6 py-3 text-gray-600 hover:bg-indigo-50 hover:text-indigo-600 transition-colors duration-200 {{ 'sidebar-active' if request.path == '/removed' else '' }}">
-                            <i class="fas fa-trash-alt w-5 h-5 mr-3"></i>
+                        <a href="/saved" class="flex items-center px-6 py-3 text-gray-600 hover:bg-indigo-50 hover:text-indigo-600 {{ 'sidebar-active' if request.path == '/saved' else '' }}">
+                            <i class="fa-solid fa-bookmark w-5 h-5 mr-3"></i>
+                            <span>Saved</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/removed" class="flex items-center px-6 py-3 text-gray-600 hover:bg-indigo-50 hover:text-indigo-600 {{ 'sidebar-active' if request.path == '/removed' else '' }}">
+                            <i class="fa-solid fa-trash-can w-5 h-5 mr-3"></i>
                             <span>Recently Removed</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="/settings" class="flex items-center px-6 py-3 text-gray-600 hover:bg-indigo-50 hover:text-indigo-600 transition-colors duration-200 {{ 'sidebar-active' if request.path == '/settings' else '' }}">
-                            <i class="fas fa-cog w-5 h-5 mr-3"></i>
-                            <span>Settings</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="/scrape" class="flex items-center px-6 py-3 text-gray-600 hover:bg-indigo-50 hover:text-indigo-600 transition-colors duration-200 {{ 'sidebar-active' if request.path == '/scrape' else '' }}">
-                            <i class="fas fa-spider w-5 h-5 mr-3"></i>
-                            <span>Start Scraping</span>
                         </a>
                     </li>
                 </ul>
             </nav>
-            <div class="absolute bottom-0 w-full p-6 border-t border-gray-200">
-                <div class="flex items-center text-sm text-gray-600">
-                    <i class="fas fa-database mr-2"></i>
-                    <span id="db-status">Database Connected</span>
-                </div>
-            </div>
-        </div>
-        
-        <!-- Mobile sidebar toggle -->
-        <div class="fixed bottom-4 right-4 z-20 md:hidden">
-            <button id="mobile-sidebar-toggle" class="p-3 bg-indigo-600 text-white rounded-full shadow-lg">
-                <i class="fas fa-bars"></i>
-            </button>
-        </div>
-        
-        <!-- Main Content -->
-        <div class="flex-1 md:ml-64 min-w-0">
-            <!-- Top Navigation -->
-            <header class="bg-white shadow">
-                <div class="content-container py-4 flex flex-wrap justify-between items-center">
-                    <h1 class="text-xl font-semibold text-gray-900 mb-2 sm:mb-0">{% block header %}Dashboard{% endblock %}</h1>
-                    <div>
-                        <button id="start-scraping" class="ml-3 inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
-                            <i class="fas fa-sync-alt mr-2"></i>
-                            Start Scraping
-                        </button>
+            {% if current_user %}
+            <div class="absolute bottom-0 w-full p-4 border-t border-gray-200">
+                <div class="flex items-center gap-3 text-sm">
+                    {% if current_user.picture_url %}
+                        <img src="{{ current_user.picture_url }}" alt="" class="w-8 h-8 rounded-full">
+                    {% else %}
+                        <div class="w-8 h-8 rounded-full bg-indigo-200 flex items-center justify-center text-indigo-700 font-semibold">{{ (current_user.name or current_user.email)[0]|upper }}</div>
+                    {% endif %}
+                    <div class="flex-1 min-w-0">
+                        <div class="font-medium text-gray-800 truncate">{{ current_user.name or current_user.email }}</div>
+                        <a href="/logout" class="text-xs text-gray-500 hover:text-indigo-600">Sign out</a>
                     </div>
                 </div>
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="fixed bottom-4 right-4 z-20 md:hidden">
+            <button id="mobile-sidebar-toggle" class="p-3 bg-indigo-600 text-white rounded-full shadow-lg">
+                <i class="fa-solid fa-bars"></i>
+            </button>
+        </div>
+
+        <div class="flex-1 md:ml-64 min-w-0">
+            <header class="bg-white shadow">
+                <div class="px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
+                    <h1 class="text-xl font-semibold text-gray-900">{% block header %}{% endblock %}</h1>
+                    {% block header_actions %}{% endblock %}
+                </div>
             </header>
-            
-            <!-- Page Content -->
-            <main class="py-6">
+            <main class="py-6 px-4 sm:px-6 lg:px-8">
                 {% block content %}{% endblock %}
             </main>
-            
-            <!-- Footer -->
-            <footer class="bg-white">
-                <div class="content-container py-4">
-                    <p class="text-center text-sm text-gray-500">
-                        House Hunting Tool &copy; 2023
-                    </p>
-                </div>
-            </footer>
         </div>
     </div>
-    
-    <!-- Common Scripts -->
+
     <script>
-        // Mobile sidebar toggle
-        document.getElementById('mobile-sidebar-toggle').addEventListener('click', function() {
-            const sidebar = document.getElementById('sidebar');
-            if (sidebar.classList.contains('-translate-x-full')) {
-                sidebar.classList.remove('-translate-x-full');
-            } else {
-                sidebar.classList.add('-translate-x-full');
-            }
-        });
-        
-        // Start scraping button
-        document.getElementById('start-scraping').addEventListener('click', function() {
-            fetch('/api/start-scraping', {
-                method: 'POST'
-            })
-            .then(response => response.json())
-            .then(data => {
-                alert(data.message);
-            })
-            .catch(error => {
-                console.error('Error starting scraping:', error);
-                alert('Error starting scraping process.');
+        const toggle = document.getElementById('mobile-sidebar-toggle');
+        if (toggle) {
+            toggle.addEventListener('click', () => {
+                document.getElementById('sidebar').classList.toggle('-translate-x-full');
             });
-        });
-        
-        // Handle responsive tables
-        document.addEventListener('DOMContentLoaded', function() {
-            // Add responsive class to all tables
-            const tables = document.querySelectorAll('table');
-            tables.forEach(table => {
-                const wrapper = document.createElement('div');
-                wrapper.className = 'table-responsive';
-                table.parentNode.insertBefore(wrapper, table);
-                wrapper.appendChild(table);
-            });
-        });
+        }
     </script>
-    
     {% block scripts %}{% endblock %}
 </body>
-</html> 
+</html>

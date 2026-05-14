@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS listings (
     id              BIGSERIAL PRIMARY KEY,
     title           TEXT NOT NULL,
     price           TEXT,
+    price_cents     INTEGER,
     address         TEXT,
     bedrooms        INTEGER,
     bathrooms       REAL,
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS listings (
 CREATE INDEX IF NOT EXISTS idx_listings_source       ON listings (source);
 CREATE INDEX IF NOT EXISTS idx_listings_status       ON listings (status);
 CREATE INDEX IF NOT EXISTS idx_listings_first_seen   ON listings (first_seen DESC);
+CREATE INDEX IF NOT EXISTS idx_listings_price_cents  ON listings (price_cents);
 
 CREATE TABLE IF NOT EXISTS recently_removed (
     id              BIGSERIAL PRIMARY KEY,

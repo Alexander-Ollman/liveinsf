@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Saved — liveinsf{% endblock %}
+{% block header %}Saved Listings{% endblock %}
+
+{% block content %}
+<div id="saved-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+<template id="saved-card">
+    <article class="bg-white rounded-xl shadow overflow-hidden flex flex-col">
+        <a class="image-link block aspect-[4/3] bg-gray-200 relative" target="_blank">
+            <img class="listing-img w-full h-full object-cover" loading="lazy" alt="">
+            <span class="source-badge absolute top-2 left-2 text-xs font-semibold px-2 py-1 rounded bg-black/60 text-white"></span>
+        </a>
+        <div class="p-4 flex-1 flex flex-col">
+            <div class="flex justify-between items-start gap-2">
+                <h3 class="title font-semibold text-gray-900 text-sm leading-snug line-clamp-2"></h3>
+                <span class="price font-semibold text-indigo-600 whitespace-nowrap"></span>
+            </div>
+            <div class="meta text-xs text-gray-500 mt-1"></div>
+            <div class="address text-xs text-gray-600 mt-2 line-clamp-2"></div>
+            <div class="flex gap-2 items-center mt-auto pt-3">
+                <select class="status-select text-xs border rounded px-2 py-1 flex-1">
+                    <option value="saved">Saved</option>
+                    <option value="contacted">Contacted</option>
+                    <option value="toured">Toured</option>
+                    <option value="rejected">Rejected</option>
+                </select>
+                <button class="remove-btn text-xs text-red-600 hover:underline">Remove</button>
+            </div>
+        </div>
+    </article>
+</template>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function load() {
+    const res = await fetch('/api/saved');
+    const data = await res.json();
+    const grid = document.getElementById('saved-grid');
+    grid.innerHTML = '';
+    if (!data.listings || data.listings.length === 0) {
+        grid.innerHTML = '<div class="col-span-full text-gray-500 text-center py-16">No saved listings yet. Browse <a href="/listings" class="text-indigo-600 hover:underline">All Listings</a> and tap Save on anything you like.</div>';
+        return;
+    }
+    const tpl = document.getElementById('saved-card');
+    for (const l of data.listings) {
+        const node = tpl.content.cloneNode(true);
+        node.querySelector('.title').textContent = l.title || '(untitled)';
+        const priceText = l.price_cents ? '$' + (l.price_cents / 100).toLocaleString() : (l.price || '');
+        node.querySelector('.price').textContent = priceText;
+        node.querySelector('.source-badge').textContent = l.source || '';
+        node.querySelector('.address').textContent = l.address || l.neighborhood || '';
+        const meta = [];
+        if (l.bedrooms != null) meta.push(l.bedrooms + ' bd');
+        if (l.bathrooms != null) meta.push(l.bathrooms + ' ba');
+        if (l.sqft) meta.push(l.sqft + ' sqft');
+        node.querySelector('.meta').textContent = meta.join(' · ');
+        const link = l.link || l.url;
+        const a = node.querySelector('.image-link');
+        if (link) a.href = link;
+        const img = node.querySelector('.listing-img');
+        if (l.image_url) img.src = l.image_url;
+        else img.remove();
+        const select = node.querySelector('.status-select');
+        select.value = l.saved_status || 'saved';
+        select.addEventListener('change', () => updateStatus(l.id, select.value));
+        node.querySelector('.remove-btn').addEventListener('click', (e) => remove(l.id, e.currentTarget.closest('article')));
+        grid.appendChild(node);
+    }
+}
+
+async function updateStatus(id, status) {
+    await fetch(`/api/listings/${id}/save`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+    });
+}
+
+async function remove(id, cardEl) {
+    const res = await fetch(`/api/listings/${id}/save`, { method: 'DELETE' });
+    if (res.ok && cardEl) cardEl.remove();
+}
+
+load();
+</script>
+{% endblock %}
