@@ -86,6 +86,30 @@ def _resolve_scrape_fn(source: str) -> Callable | None:
     }.get(source)
 
 
+def _scrape_with_counter(fn, db_conn) -> tuple[int, int]:
+    """Invoke a scraper function and capture new vs updated counts.
+
+    The scraper functions take (db_conn, thread_id, log_callback, progress_callback)
+    and emit progress via the callback as (total, processed, new_added). We grab
+    the final new_added value as new_count; updated_count is best-effort
+    (computed as processed - new_added).
+    """
+    counters = {"total": 0, "processed": 0, "new": 0}
+
+    def log_cb(msg: str) -> None:
+        log.info("   %s", msg)
+
+    def progress_cb(total: int, processed: int, new_added: int) -> None:
+        counters["total"] = total
+        counters["processed"] = processed
+        counters["new"] = new_added
+
+    fn(db_conn, 1, log_cb, progress_cb)
+    new = counters["new"]
+    updated = max(0, counters["processed"] - new)
+    return new, updated
+
+
 def scrape_source(source: str) -> None:
     """Run a single source end-to-end, recording its scrape_runs row."""
     log.info("→ %s starting", source)
@@ -99,13 +123,15 @@ def scrape_source(source: str) -> None:
         else:
             fn = _resolve_scrape_fn(source)
             if fn is None:
-                error = f"scraper function for {source} not yet ported to Postgres"
+                error = f"scraper function for {source} not available"
                 log.warning("   %s", error)
             else:
-                # TODO(scraper-port): wire URL + filter env into the call.
-                # Pending the SQLite→Postgres port in scraper.py.
-                error = "scraper port pending"
-                log.warning("   %s", error)
+                import scraper  # noqa: PLC0415
+                db_conn = scraper.setup_database()
+                try:
+                    new_count, updated_count = _scrape_with_counter(fn, db_conn)
+                finally:
+                    db_conn.close()
     except Exception as exc:  # noqa: BLE001
         error = repr(exc)
         log.exception("   %s failed", source)

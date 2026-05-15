@@ -6,7 +6,6 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from bs4 import BeautifulSoup
 import pandas as pd
-import sqlite3
 import threading
 import time
 import random
@@ -15,10 +14,45 @@ import os
 from datetime import datetime, timedelta
 import queue
 import json
-import shared_state  # Import the shared state module
 import difflib  # For sequence matching
 
-# No longer needed: from app import scraping_active
+# Module-level cancel hook. Worker can override via set_cancel_check().
+# Returning False (or raising) means "stop scraping ASAP".
+_should_continue = lambda: True  # noqa: E731
+
+
+def set_cancel_check(predicate):
+    """Install a `() -> bool` predicate. Returning False stops the scrape."""
+    global _should_continue
+    _should_continue = predicate
+
+
+def _setting(name: str, default: str) -> str:
+    """Replacement for the legacy settings-table reads.
+
+    Maps the old setting names to env vars so existing call sites can stay
+    inline. Worker process passes the canonical names via .env / compose.
+    """
+    return os.environ.get({
+        "max_price": "SCRAPE_MAX_PRICE",
+        "min_bedrooms": "SCRAPE_MIN_BEDROOMS",
+        "min_bathrooms": "SCRAPE_MIN_BATHROOMS",
+        "min_sqft": "SCRAPE_MIN_SQFT",
+        "search_distance": "SCRAPE_SEARCH_DISTANCE",
+    }.get(name, name.upper()), default)
+
+
+def _parse_price_cents(price_text):
+    """Best-effort: '$3,500/mo' -> 350000. Returns None if not parseable."""
+    if not price_text:
+        return None
+    m = re.search(r"\$?\s*([\d,]+(?:\.\d+)?)", str(price_text))
+    if not m:
+        return None
+    try:
+        return int(round(float(m.group(1).replace(",", "")) * 100))
+    except ValueError:
+        return None
 
 def extract_unit_number(text):
     """Extract unit number from text using various patterns."""
@@ -193,7 +227,7 @@ def get_similar_listings(conn, listing, similarity_threshold=0.8):
         cursor.execute("""
             SELECT id, title, address, unit, duplicate_key 
             FROM listings 
-            WHERE address LIKE ?
+            WHERE address LIKE %s
         """, (f"{street_num}%",))
     else:
         # If no street number, get all listings (less efficient)
@@ -300,76 +334,17 @@ def get_listing_key(listing):
     return f"{address} {unit}".strip()
 
 def setup_database():
-    """Set up the SQLite database with the necessary tables."""
-    conn = sqlite3.connect('listings.db', check_same_thread=False)
-    
-    # Make sure rows can be accessed by name
-    conn.row_factory = sqlite3.Row
-    
-    cursor = conn.cursor()
-    
-    # Create listings table if it doesn't exist
-    cursor.execute('''
-    CREATE TABLE IF NOT EXISTS listings (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        title TEXT,
-        price TEXT,
-        neighborhood TEXT,
-        link TEXT,
-        address TEXT,
-        unit TEXT,
-        first_seen TEXT,
-        source TEXT,
-        duplicate_key TEXT,
-        bedrooms INTEGER,
-        bathrooms REAL,
-        url TEXT,
-        description TEXT,
-        image_url TEXT,
-        added_date TIMESTAMP,
-        status TEXT,
-        last_updated TIMESTAMP,
-        post_date TEXT,
-        listing_age TEXT,
-        source_urls TEXT,
-        similar_addresses TEXT
-    )
-    ''')
-    
-    # Create an index on duplicate_key for faster lookups
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_duplicate_key ON listings (duplicate_key)')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_url ON listings (url)')
-    
-    # Check for columns that might be missing
-    columns = [column[1] for column in cursor.execute("PRAGMA table_info(listings)").fetchall()]
-    
-    # Add any missing columns
-    expected_columns = {
-        'bedrooms': 'INTEGER',
-        'bathrooms': 'REAL',
-        'url': 'TEXT',
-        'description': 'TEXT',
-        'image_url': 'TEXT',
-        'added_date': 'TIMESTAMP',
-        'neighborhood': 'TEXT',
-        'link': 'TEXT',
-        'unit': 'TEXT',
-        'duplicate_key': 'TEXT',
-        'status': 'TEXT',
-        'last_updated': 'TIMESTAMP',
-        'post_date': 'TEXT',
-        'listing_age': 'TEXT',
-        'source_urls': 'TEXT',
-        'similar_addresses': 'TEXT'
-    }
-    
-    # Add any missing columns
-    for column, column_type in expected_columns.items():
-        if column not in columns:
-            cursor.execute(f"ALTER TABLE listings ADD COLUMN {column} {column_type}")
-            print(f"Added missing column '{column}' to listings table with type {column_type}")
-    
-    conn.commit()
+    """Return a dedicated Postgres connection for the scraper to hold.
+
+    Schema bootstrapping happens once at worker boot via db.bootstrap_schema();
+    we don't redo it here. The scraper keeps a single connection for the full
+    cycle (minutes) so we avoid pool churn.
+    """
+    import psycopg2  # local import: keeps scraper importable without psycopg2 at parse time
+    from psycopg2.extras import DictCursor
+
+    conn = psycopg2.connect(os.environ["DATABASE_URL"])
+    conn.cursor_factory = DictCursor
     return conn
 
 def is_duplicate_listing(conn, listing, log_callback=None):
@@ -387,7 +362,7 @@ def is_duplicate_listing(conn, listing, log_callback=None):
         log_callback(f"[Redfin Debug] Link: '{listing.get('Link', 'N/A')}'")
     
     # Check if the key exists in the database
-    cursor.execute("SELECT id, title, price, address, unit, url, link, source, source_urls FROM listings WHERE duplicate_key = ?", (duplicate_key,))
+    cursor.execute("SELECT id, title, price, address, unit, url, link, source, source_urls FROM listings WHERE duplicate_key = %s", (duplicate_key,))
     result = cursor.fetchone()
     
     if result:
@@ -420,7 +395,7 @@ def is_duplicate_listing(conn, listing, log_callback=None):
                 log_callback(f"[Address Similarity] Original address: '{listing.get('Address')}', Best match: '{best_match['address']}'")
             
             # Get full listing details for the best match
-            cursor.execute("SELECT id, title, price, address, unit, url, link, source, source_urls, similar_addresses FROM listings WHERE id = ?", (best_match['id'],))
+            cursor.execute("SELECT id, title, price, address, unit, url, link, source, source_urls, similar_addresses FROM listings WHERE id = %s", (best_match['id'],))
             similar_result = cursor.fetchone()
             
             if similar_result:
@@ -447,7 +422,7 @@ def is_duplicate_listing(conn, listing, log_callback=None):
                 
                 # Update the similar_addresses field
                 cursor.execute(
-                    "UPDATE listings SET similar_addresses = ? WHERE id = ?",
+                    "UPDATE listings SET similar_addresses = %s WHERE id = %s",
                     (json.dumps(similar_addresses), best_match['id'])
                 )
                 conn.commit()
@@ -519,17 +494,19 @@ def save_listing(conn, listing, log_callback=None):
         listing_id = existing_listing.get('id')
         
         # Check if we need to update the status
-        cursor.execute("SELECT status FROM listings WHERE id = ?", (listing_id,))
-        current_status = cursor.fetchone()[0] if cursor.fetchone() else ""
-        
+        cursor.execute("SELECT status FROM listings WHERE id = %s", (listing_id,))
+        row = cursor.fetchone()
+        current_status = row[0] if row else ""
+
         # Check if we need to update the price
-        cursor.execute("SELECT price FROM listings WHERE id = ?", (listing_id,))
-        current_price = cursor.fetchone()[0] if cursor.fetchone() else ""
+        cursor.execute("SELECT price FROM listings WHERE id = %s", (listing_id,))
+        row = cursor.fetchone()
+        current_price = row[0] if row else ""
         
         # Get existing source URLs
         source_urls = {}
         try:
-            cursor.execute("SELECT source_urls FROM listings WHERE id = ?", (listing_id,))
+            cursor.execute("SELECT source_urls FROM listings WHERE id = %s", (listing_id,))
             source_urls_result = cursor.fetchone()
             if source_urls_result and source_urls_result[0]:
                 source_urls = json.loads(source_urls_result[0])
@@ -546,19 +523,19 @@ def save_listing(conn, listing, log_callback=None):
         
         # Update the record with new information
         cursor.execute('''
-        UPDATE listings 
-        SET status = ?, last_updated = ?, source_urls = ? 
-        WHERE id = ?
+        UPDATE listings
+        SET status = %s, last_updated = %s, source_urls = %s
+        WHERE id = %s
         ''', (current_status, current_date, json.dumps(source_urls), listing_id))
         
         # Update price if different and the new price is not $0
         new_price = listing.get('Price', '')
         if new_price and new_price != '$0' and new_price != current_price:
             cursor.execute('''
-            UPDATE listings 
-            SET price = ? 
-            WHERE id = ?
-            ''', (new_price, listing_id))
+            UPDATE listings
+            SET price = %s, price_cents = %s
+            WHERE id = %s
+            ''', (new_price, _parse_price_cents(new_price), listing_id))
         
         conn.commit()
         if log_callback:
@@ -572,17 +549,19 @@ def save_listing(conn, listing, log_callback=None):
         if listing.get('Source') and (listing.get('Link') or listing.get('url')):
             source_urls[listing.get('Source')] = listing.get('Link', listing.get('url', ''))
         
-        # Insert the new listing into the database
+        price_text = listing.get('Price', '')
         cursor.execute('''
         INSERT INTO listings (
-            title, price, neighborhood, link, address, unit, 
+            title, price, price_cents, neighborhood, link, address, unit,
             first_seen, source, duplicate_key, url, status, image_url,
             post_date, listing_age, source_urls, bedrooms, bathrooms
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (duplicate_key) DO NOTHING
         ''', (
             listing.get('Title', ''),
-            listing.get('Price', ''),
+            price_text,
+            _parse_price_cents(price_text),
             listing.get('Neighborhood', ''),
             listing.get('Link', ''),
             listing.get('Address', ''),
@@ -639,7 +618,11 @@ def clean_database(conn):
     return removed
 
 def setup_chrome_driver():
-    """Set up and return a configured Chrome driver."""
+    """Set up and return a configured Chromium driver.
+
+    Uses the system chromium + chromedriver installed via apt (paths set in
+    the Dockerfile via CHROME_BIN / CHROMEDRIVER_PATH).
+    """
     options = Options()
     options.add_argument('--headless=new')
     options.add_argument('--no-sandbox')
@@ -648,14 +631,19 @@ def setup_chrome_driver():
     options.add_argument('--disable-extensions')
     options.add_argument('--disable-gpu')
     options.add_argument('--window-size=1920,1080')
-    options.add_argument('--start-maximized')
-    
-    # Add custom headers that look more like a real browser
+
+    chrome_bin = os.environ.get('CHROME_BIN')
+    if chrome_bin:
+        options.binary_location = chrome_bin
+
     options.add_argument('--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36')
     options.add_argument('--accept-lang=en-US,en;q=0.9')
-    options.add_argument('--accept=text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8')
-    
-    driver = webdriver.Chrome(options=options)
+
+    driver_path = os.environ.get('CHROMEDRIVER_PATH')
+    if driver_path:
+        driver = webdriver.Chrome(service=Service(executable_path=driver_path), options=options)
+    else:
+        driver = webdriver.Chrome(options=options)
     
     # This helps prevent detection
     driver.execute_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
@@ -739,7 +727,7 @@ def check_deleted_listings(db_conn, log_callback=None):
                     cursor.execute('''
                     INSERT INTO recently_removed 
                     (original_id, title, price, address, source, url, link, neighborhood, reason, image_url, post_date, listing_age)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ''', (
                         listing_id,
                         listing_title,
@@ -756,7 +744,7 @@ def check_deleted_listings(db_conn, log_callback=None):
                     ))
                     
                     # Delete from main listings table
-                    cursor.execute("DELETE FROM listings WHERE id = ?", (listing_id,))
+                    cursor.execute("DELETE FROM listings WHERE id = %s", (listing_id,))
                     conn.commit()
                     
                     removed_count += 1
@@ -781,7 +769,7 @@ def check_deleted_listings(db_conn, log_callback=None):
 
 def scrape_craigslist(db_conn, thread_id=1, log_callback=None, progress_callback=None):
     """Scrape Craigslist listings and save them to the database."""
-    # We'll now use shared_state.scraping_active instead of the global variable
+    # Cancellation is signalled by _should_continue() returning False.
     
     if log_callback:
         log_callback(f"[Craigslist] Thread {thread_id} starting")
@@ -798,30 +786,18 @@ def scrape_craigslist(db_conn, thread_id=1, log_callback=None, progress_callback
     lat = "37.7757"
     lon = "-122.4347"
     
-    try:
-        # Get parameters from settings
-        cursor.execute("SELECT value FROM settings WHERE name = 'max_price'")
-        max_price = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT value FROM settings WHERE name = 'min_bedrooms'")
-        min_bedrooms = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT value FROM settings WHERE name = 'min_sqft'")
-        min_sqft = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT value FROM settings WHERE name = 'search_distance'")
-        search_distance = cursor.fetchone()[0]
-    except:
-        # Use defaults if settings not found
-        max_price = "3800"
-        min_bedrooms = "1"
-        min_sqft = "750"
-        search_distance = "0.5"
-        
-    # Build Craigslist URL with parameters
-    url = (f"https://sfbay.craigslist.org/search/san-francisco-ca/apa?lat={lat}&lon={lon}"
-           f"&max_price={max_price}&minSqft={min_sqft}&min_bedrooms={min_bedrooms}"
-           f"&search_distance={search_distance}")
+    max_price = _setting("max_price", "3800")
+    min_bedrooms = _setting("min_bedrooms", "1")
+    min_sqft = _setting("min_sqft", "0")
+    search_distance = _setting("search_distance", "5")
+
+    # Prefer a pre-built URL from env (so the operator can pin the exact map
+    # bbox / filters Craigslist uses); fall back to a constructed URL.
+    url = os.environ.get("CRAIGSLIST_URL") or (
+        f"https://sfbay.craigslist.org/search/san-francisco-ca/apa?lat={lat}&lon={lon}"
+        f"&max_price={max_price}&minSqft={min_sqft}&min_bedrooms={min_bedrooms}"
+        f"&search_distance={search_distance}"
+    )
     
     if log_callback:
         log_callback(f"[Craigslist] Using URL with parameters: max_price={max_price}, min_bedrooms={min_bedrooms}, min_sqft={min_sqft}, search_distance={search_distance}")
@@ -865,7 +841,7 @@ def scrape_craigslist(db_conn, thread_id=1, log_callback=None, progress_callback
         
         for idx, listing in enumerate(listings, start=1):
             # Check if scraping should stop
-            if not shared_state.scraping_active:
+            if not _should_continue():
                 if log_callback:
                     log_callback("[Craigslist] Received stop signal, terminating gracefully...")
                 break
@@ -902,7 +878,7 @@ def scrape_craigslist(db_conn, thread_id=1, log_callback=None, progress_callback
                 if link:
                     try:
                         # Check if scraping should stop before visiting detail page
-                        if not shared_state.scraping_active:
+                        if not _should_continue():
                             if log_callback:
                                 log_callback("[Craigslist] Received stop signal, terminating gracefully...")
                             break
@@ -1060,7 +1036,7 @@ def scrape_craigslist(db_conn, thread_id=1, log_callback=None, progress_callback
                     log_callback(f"[Craigslist] Error processing listing {idx}: {e}")
                 
         if log_callback:
-            if not shared_state.scraping_active:
+            if not _should_continue():
                 log_callback(f"[Craigslist] Scraping stopped by user after processing {total_listings_processed}/{total_listings} listings.")
             else:
                 log_callback(f"[Craigslist] Scraping completed!")
@@ -1082,7 +1058,7 @@ def scrape_craigslist(db_conn, thread_id=1, log_callback=None, progress_callback
 
 def scrape_apartments_com(db_conn, thread_id=2, log_callback=None, progress_callback=None):
     """Scrape Apartments.com listings and save them to the database."""
-    # We'll now use shared_state.scraping_active instead of the global variable
+    # Cancellation is signalled by _should_continue() returning False.
     
     if log_callback:
         log_callback(f"[Apartments.com] Thread {thread_id} starting")
@@ -1107,7 +1083,7 @@ def scrape_apartments_com(db_conn, thread_id=2, log_callback=None, progress_call
         time.sleep(random.uniform(5, 10))
         
         # Check if scraping should stop
-        if not shared_state.scraping_active:
+        if not _should_continue():
             if log_callback:
                 log_callback("[Apartments.com] Received stop signal, terminating gracefully...")
             return
@@ -1135,7 +1111,7 @@ def scrape_apartments_com(db_conn, thread_id=2, log_callback=None, progress_call
         
         for idx, listing in enumerate(listings, start=1):
             # Check if scraping should stop
-            if not shared_state.scraping_active:
+            if not _should_continue():
                 if log_callback:
                     log_callback("[Apartments.com] Received stop signal, terminating gracefully...")
                 break
@@ -1188,7 +1164,7 @@ def scrape_apartments_com(db_conn, thread_id=2, log_callback=None, progress_call
                 if link:
                     try:
                         # Check if scraping should stop before visiting detail page
-                        if not shared_state.scraping_active:
+                        if not _should_continue():
                             if log_callback:
                                 log_callback("[Apartments.com] Received stop signal, terminating gracefully...")
                             break
@@ -1404,7 +1380,7 @@ def scrape_apartments_com(db_conn, thread_id=2, log_callback=None, progress_call
                     log_callback(f"[Apartments.com] Error processing listing {idx}: {e}")
         
         if log_callback:
-            if not shared_state.scraping_active:
+            if not _should_continue():
                 log_callback(f"[Apartments.com] Scraping stopped by user after processing {total_listings_processed}/{total_listings} listings.")
             else:
                 log_callback(f"[Apartments.com] Scraping completed!")
@@ -1426,7 +1402,7 @@ def scrape_apartments_com(db_conn, thread_id=2, log_callback=None, progress_call
 
 def scrape_zillow(db_conn, thread_id=3, log_callback=None, progress_callback=None):
     """Scrape Zillow listings and save them to the database."""
-    # We'll now use shared_state.scraping_active instead of the global variable
+    # Cancellation is signalled by _should_continue() returning False.
     
     if log_callback:
         log_callback(f"[Zillow] Thread {thread_id} starting")
@@ -1440,28 +1416,19 @@ def scrape_zillow(db_conn, thread_id=3, log_callback=None, progress_callback=Non
     south = 37.767233215059505
     north = 37.785719925828026
     
-    # Get settings values or use defaults
-    try:
-        cursor.execute("SELECT value FROM settings WHERE name = 'max_price'")
-        max_price = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT value FROM settings WHERE name = 'min_bedrooms'")
-        min_bedrooms = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT value FROM settings WHERE name = 'min_sqft'")
-        min_sqft = cursor.fetchone()[0]
-    except:
-        # Use defaults if settings not found
-        max_price = "3800"
-        min_bedrooms = "1"
-        min_sqft = "750"
-    
+    max_price = _setting("max_price", "3800")
+    min_bedrooms = _setting("min_bedrooms", "1")
+    min_sqft = _setting("min_sqft", "0")
+
     # Convert to integers and calculate monthly payment (mp) as a rough estimate
     max_price_int = int(max_price)
     max_monthly = max_price_int  # For rentals, these are the same
-    
-    # Build the Zillow URL with parameters
-    url = (f"https://www.zillow.com/homes/for_rent/?searchQueryState=%7B%22pagination%22%3A%7B%7D%2C%22isMapVisible%22%3Atrue%2C"
+
+    zillow_env_url = os.environ.get("ZILLOW_URL")
+    if zillow_env_url:
+        url = zillow_env_url
+    else:
+        url = (f"https://www.zillow.com/homes/for_rent/?searchQueryState=%7B%22pagination%22%3A%7B%7D%2C%22isMapVisible%22%3Atrue%2C"
            f"%22mapBounds%22%3A%7B%22west%22%3A{west}%2C%22east%22%3A{east}%2C%22south%22%3A{south}%2C%22north%22%3A{north}%7D%2C"
            f"%22mapZoom%22%3A15%2C%22customRegionId%22%3A%22d5d5767fdbX1-CR19ak9xqv1zoha_179s82%22%2C"
            f"%22filterState%22%3A%7B%22sort%22%3A%7B%22value%22%3A%22days%22%7D%2C%22fr%22%3A%7B%22value%22%3Atrue%7D%2C"
@@ -1491,7 +1458,7 @@ def scrape_zillow(db_conn, thread_id=3, log_callback=None, progress_callback=Non
         time.sleep(random.uniform(8, 12))
         
         # Check if scraping should stop
-        if not shared_state.scraping_active:
+        if not _should_continue():
             if log_callback:
                 log_callback("[Zillow] Received stop signal, terminating gracefully...")
             return
@@ -1503,7 +1470,7 @@ def scrape_zillow(db_conn, thread_id=3, log_callback=None, progress_callback=Non
         # Scroll down to load more listings (Zillow uses infinite scroll)
         for _ in range(3):  # Scroll a few times to load more listings
             # Check if scraping should stop
-            if not shared_state.scraping_active:
+            if not _should_continue():
                 if log_callback:
                     log_callback("[Zillow] Received stop signal, terminating gracefully...")
                 return
@@ -1521,7 +1488,7 @@ def scrape_zillow(db_conn, thread_id=3, log_callback=None, progress_callback=Non
             script_tags = soup.find_all('script', type='application/json')
             for script in script_tags:
                 # Check if scraping should stop
-                if not shared_state.scraping_active:
+                if not _should_continue():
                     if log_callback:
                         log_callback("[Zillow] Received stop signal, terminating gracefully...")
                     return
@@ -1560,7 +1527,7 @@ def scrape_zillow(db_conn, thread_id=3, log_callback=None, progress_callback=Non
                 
                 for idx, card in enumerate(property_cards, start=1):
                     # Check if scraping should stop
-                    if not shared_state.scraping_active:
+                    if not _should_continue():
                         if log_callback:
                             log_callback("[Zillow] Received stop signal, terminating gracefully...")
                         break
@@ -1752,7 +1719,7 @@ def scrape_zillow(db_conn, thread_id=3, log_callback=None, progress_callback=Non
             
             for idx, item in enumerate(listings_data, start=1):
                 # Check if scraping should stop
-                if not shared_state.scraping_active:
+                if not _should_continue():
                     if log_callback:
                         log_callback("[Zillow] Received stop signal, terminating gracefully...")
                     break
@@ -1863,7 +1830,7 @@ def scrape_zillow(db_conn, thread_id=3, log_callback=None, progress_callback=Non
                         log_callback(f"[Zillow] Error processing JSON listing {idx}: {e}")
         
         if log_callback:
-            if not shared_state.scraping_active:
+            if not _should_continue():
                 log_callback(f"[Zillow] Scraping stopped by user after processing {total_listings_processed} listings.")
             else:
                 log_callback(f"[Zillow] Scraping completed!")
@@ -1885,47 +1852,33 @@ def scrape_zillow(db_conn, thread_id=3, log_callback=None, progress_callback=Non
 
 def scrape_redfin(db_conn, thread_id=4, log_callback=None, progress_callback=None):
     """Scrape Redfin listings and save them to the database."""
-    # Use shared_state.scraping_active to check if scraping should continue
+    # Cancellation is signalled by _should_continue() returning False.
     
     if log_callback:
         log_callback(f"[Redfin] Thread {thread_id} starting")
     
-    # Get URL parameters from settings
     cursor = db_conn.cursor()
-    
-    # Get settings values or use defaults
-    try:
-        cursor.execute("SELECT value FROM settings WHERE name = 'max_price'")
-        max_price = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT value FROM settings WHERE name = 'min_bedrooms'")
-        min_bedrooms = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT value FROM settings WHERE name = 'min_bathrooms'")
-        min_bathrooms = cursor.fetchone()[0]
-        
-        cursor.execute("SELECT value FROM settings WHERE name = 'min_sqft'")
-        min_sqft = cursor.fetchone()[0]
-    except:
-        # Use defaults if settings not found
-        max_price = "4000"
-        min_bedrooms = "1"
-        min_bathrooms = "1"
-        min_sqft = "600"
-    
+
+    max_price = _setting("max_price", "4000")
+    min_bedrooms = _setting("min_bedrooms", "1")
+    min_bathrooms = _setting("min_bathrooms", "1")
+    min_sqft = _setting("min_sqft", "0")
+
     # Define viewport coordinates (north, south, east, west)
     north = 37.78349
     south = 37.76846
     east = -122.42394
     west = -122.44493
-    
-    # Build the Redfin URL with parameters
-    # Format max price as "4k" for $4000
-    max_price_formatted = f"{int(max_price) // 1000}k" if int(max_price) >= 1000 else max_price
-    
-    url = (f"https://www.redfin.com/neighborhood/766321/CA/San-Francisco/Alamo-Square-Historic-District/apartments-for-rent/filter/"
-           f"max-price={max_price_formatted},min-beds={min_bedrooms},min-baths={min_bathrooms},min-sqft={min_sqft},"
-           f"viewport={north}:{south}:{east}:{west},no-outline")
+
+    redfin_env_url = os.environ.get("REDFIN_URL")
+    if redfin_env_url:
+        url = redfin_env_url
+    else:
+        # Format max price as "4k" for $4000
+        max_price_formatted = f"{int(max_price) // 1000}k" if int(max_price) >= 1000 else max_price
+        url = (f"https://www.redfin.com/neighborhood/766321/CA/San-Francisco/Alamo-Square-Historic-District/apartments-for-rent/filter/"
+               f"max-price={max_price_formatted},min-beds={min_bedrooms},min-baths={min_bathrooms},min-sqft={min_sqft},"
+               f"viewport={north}:{south}:{east}:{west},no-outline")
     
     if log_callback:
         log_callback(f"[Redfin] Using URL with parameters: max_price={max_price_formatted}, min_beds={min_bedrooms}, "
@@ -1948,7 +1901,7 @@ def scrape_redfin(db_conn, thread_id=4, log_callback=None, progress_callback=Non
         time.sleep(random.uniform(8, 12))
         
         # Check if scraping should stop
-        if not shared_state.scraping_active:
+        if not _should_continue():
             if log_callback:
                 log_callback("[Redfin] Received stop signal, terminating gracefully...")
             return
@@ -1960,7 +1913,7 @@ def scrape_redfin(db_conn, thread_id=4, log_callback=None, progress_callback=Non
         # Scroll down to load more listings (Redfin may use infinite scroll)
         for _ in range(3):  # Scroll a few times to load more listings
             # Check if scraping should stop
-            if not shared_state.scraping_active:
+            if not _should_continue():
                 if log_callback:
                     log_callback("[Redfin] Received stop signal, terminating gracefully...")
                 return
@@ -2021,7 +1974,7 @@ def scrape_redfin(db_conn, thread_id=4, log_callback=None, progress_callback=Non
         # Process each search result
         for idx, result in enumerate(search_results or [], start=1):
             # Check if scraping should stop
-            if not shared_state.scraping_active:
+            if not _should_continue():
                 if log_callback:
                     log_callback("[Redfin] Received stop signal, terminating gracefully...")
                 break
