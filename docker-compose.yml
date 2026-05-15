@@ -22,12 +22,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    env_file:
+      - .env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-liveinsf}:${POSTGRES_PASSWORD:-liveinsf_dev}@db:5432/${POSTGRES_DB:-liveinsf}
-      FLASK_SECRET_KEY: ${FLASK_SECRET_KEY}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
-      OAUTH_REDIRECT_BASE_URL: ${OAUTH_REDIRECT_BASE_URL:-http://localhost:5015}
     ports:
       - "5015:5015"
     command: ["flask", "run"]
@@ -38,17 +36,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    env_file:
+      - .env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-liveinsf}:${POSTGRES_PASSWORD:-liveinsf_dev}@db:5432/${POSTGRES_DB:-liveinsf}
-      SCRAPE_INTERVAL_MINUTES: ${SCRAPE_INTERVAL_MINUTES:-60}
-      CRAIGSLIST_URL: ${CRAIGSLIST_URL}
-      APARTMENTS_URL: ${APARTMENTS_URL}
-      ZILLOW_URL: ${ZILLOW_URL}
-      REDFIN_URL: ${REDFIN_URL}
-      SCRAPE_MAX_PRICE: ${SCRAPE_MAX_PRICE:-6000}
-      SCRAPE_MIN_BEDROOMS: ${SCRAPE_MIN_BEDROOMS:-1}
-      SCRAPE_MIN_BATHROOMS: ${SCRAPE_MIN_BATHROOMS:-1}
-      SCRAPE_MIN_SQFT: ${SCRAPE_MIN_SQFT:-0}
     command: ["python", "worker.py"]
 
 volumes:

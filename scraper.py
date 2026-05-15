@@ -1870,16 +1870,17 @@ def scrape_redfin(db_conn, thread_id=4, log_callback=None, progress_callback=Non
     east = -122.42394
     west = -122.44493
 
+    # Format max price as "4k" for $4000 (used in log line + legacy URL build)
+    max_price_formatted = f"{int(max_price) // 1000}k" if int(max_price) >= 1000 else max_price
+
     redfin_env_url = os.environ.get("REDFIN_URL")
     if redfin_env_url:
         url = redfin_env_url
     else:
-        # Format max price as "4k" for $4000
-        max_price_formatted = f"{int(max_price) // 1000}k" if int(max_price) >= 1000 else max_price
         url = (f"https://www.redfin.com/neighborhood/766321/CA/San-Francisco/Alamo-Square-Historic-District/apartments-for-rent/filter/"
                f"max-price={max_price_formatted},min-beds={min_bedrooms},min-baths={min_bathrooms},min-sqft={min_sqft},"
                f"viewport={north}:{south}:{east}:{west},no-outline")
-    
+
     if log_callback:
         log_callback(f"[Redfin] Using URL with parameters: max_price={max_price_formatted}, min_beds={min_bedrooms}, "
                     f"min_baths={min_bathrooms}, min_sqft={min_sqft}")
