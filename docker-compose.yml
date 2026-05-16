@@ -26,9 +26,17 @@ services:
       - .env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-liveinsf}:${POSTGRES_PASSWORD:-liveinsf_dev}@db:5432/${POSTGRES_DB:-liveinsf}
+      FLASK_DEBUG: "1"
+    volumes:
+      - ./app.py:/app/app.py:ro
+      - ./auth.py:/app/auth.py:ro
+      - ./db.py:/app/db.py:ro
+      - ./schema.sql:/app/schema.sql:ro
+      - ./templates:/app/templates:ro
+      - ./static:/app/static:ro
     ports:
       - "5015:5015"
-    command: ["flask", "run"]
+    command: ["flask", "run", "--debug"]
 
   worker:
     build: .

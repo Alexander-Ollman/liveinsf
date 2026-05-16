@@ -44,10 +44,13 @@ def create_app() -> Flask:
 
 # --- Listing queries ------------------------------------------------------
 
-LISTING_COLS = (
-    "id, title, price, price_cents, address, bedrooms, bathrooms, sqft, "
-    "source, url, link, image_url, neighborhood, unit, status, "
-    "post_date, listing_age, first_seen, last_updated"
+# Table-qualified to avoid `status` ambiguity vs saved_listings.status when joined.
+LISTING_COLS = ", ".join(
+    f"l.{c}" for c in (
+        "id title price price_cents address bedrooms bathrooms sqft "
+        "source url link image_url neighborhood unit status "
+        "post_date listing_age first_seen last_updated"
+    ).split()
 )
 
 VALID_SORTS = {
@@ -61,7 +64,10 @@ VALID_SORTS = {
 
 def _query_listings(user_id: int, *, page: int, per_page: int, filters: dict):
     """Return (rows, total_count). Hidden-by-user listings excluded."""
-    where = ["l.status = 'active'"]
+    # Scrapers tag listings with various status strings ("New!", source-specific,
+    # etc.). We only want to hide explicitly-removed ones; everything else is
+    # browsable. recently_removed has its own table for the "Removed" page.
+    where = ["(l.status IS NULL OR l.status NOT IN ('removed', 'deleted'))"]
     params: list = []
 
     if filters.get("source"):
@@ -177,7 +183,8 @@ def register_routes(app: Flask) -> None:
     @app.route("/api/listings/<int:listing_id>/save", methods=["POST"])
     @login_required
     def api_save_listing(listing_id: int):
-        status = (request.json or {}).get("status", "saved") if request.is_json else "saved"
+        body = request.get_json(silent=True) or {}
+        status = body.get("status", "saved")
         if status not in ("saved", "contacted", "toured", "rejected"):
             return {"error": "invalid status"}, 400
         with get_cursor(commit=True) as cur:

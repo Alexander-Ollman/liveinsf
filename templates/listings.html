@@ -147,7 +147,7 @@ function changePage(delta) {
 }
 
 async function toggleSave(id, save, btn, label) {
-    const res = await fetch(`/api/listings/${id}/save`, { method: save ? 'POST' : 'DELETE', headers: { 'Content-Type': 'application/json' }});
+    const res = await fetch(`/api/listings/${id}/save`, { method: save ? 'POST' : 'DELETE' });
     if (res.ok) {
         if (save) { btn.classList.add('bg-indigo-100', 'border-indigo-300', 'text-indigo-700'); label.textContent = 'Saved'; }
         else { btn.classList.remove('bg-indigo-100', 'border-indigo-300', 'text-indigo-700'); label.textContent = 'Save'; }

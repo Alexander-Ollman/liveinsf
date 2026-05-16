@@ -23,3 +23,6 @@ listings.db
 # Docker / build artifacts
 .docker/
 *.pid
+
+# Playwright local test deps
+.venv/

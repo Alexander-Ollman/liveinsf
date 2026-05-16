@@ -102,6 +102,27 @@ def logout():
     return redirect("/")
 
 
+@bp.route("/dev-login")
+def dev_login():
+    """Bypass Google OAuth for local testing.
+
+    Only active when DEV_LOGIN_AS_EMAIL is set in the environment. Upserts a
+    synthetic user keyed on the email and signs the session in as them.
+    """
+    email = os.environ.get("DEV_LOGIN_AS_EMAIL")
+    if not email:
+        return "dev login disabled", 404
+    user_id = _upsert_user(
+        google_sub=f"dev:{email}",
+        email=email,
+        name=email.split("@")[0],
+        picture=None,
+    )
+    session["user_id"] = user_id
+    session.permanent = True
+    return redirect("/listings")
+
+
 def current_user_id() -> int | None:
     return session.get("user_id")
 
