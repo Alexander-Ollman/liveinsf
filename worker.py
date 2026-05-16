@@ -29,18 +29,18 @@ logging.basicConfig(
 log = logging.getLogger("worker")
 
 
-ALL_SOURCES = ("Craigslist", "Apartments.com", "Redfin", "Zillow")
+ALL_SOURCES = ("Craigslist", "Apartments.com", "Redfin", "Zillow", "Zumper")
 
 
 def _enabled_sources() -> tuple[str, ...]:
-    """Read SCRAPER_SOURCES env (comma-separated). Defaults to the two that
+    """Read SCRAPER_SOURCES env (comma-separated). Defaults to the three that
     work without residential proxies. Apartments.com and Zillow both serve
     "Access Denied" pages to headless Chromium from datacenter IPs; enabling
     them needs stealth tooling or residential proxies first.
     """
     raw = os.environ.get("SCRAPER_SOURCES", "").strip()
     if not raw:
-        return ("Craigslist", "Redfin")
+        return ("Craigslist", "Redfin", "Zumper")
     requested = [s.strip() for s in raw.split(",") if s.strip()]
     return tuple(s for s in ALL_SOURCES if s in requested)
 
@@ -96,6 +96,7 @@ def _resolve_scrape_fn(source: str) -> Callable | None:
         "Apartments.com": getattr(scraper, "scrape_apartments_com", None),
         "Redfin": getattr(scraper, "scrape_redfin", None),
         "Zillow": getattr(scraper, "scrape_zillow", None),
+        "Zumper": getattr(scraper, "scrape_zumper", None),
     }.get(source)
 
 

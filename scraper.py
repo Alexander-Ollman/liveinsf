@@ -2270,6 +2270,164 @@ def scrape_redfin(db_conn, thread_id=4, log_callback=None, progress_callback=Non
         # Send final progress update
         if progress_callback:
             progress_callback(total_listings_processed, total_listings_processed, new_listings_count)
-        
+
         if log_callback:
-            log_callback(f"[Redfin] Thread {thread_id} completed") 
+            log_callback(f"[Redfin] Thread {thread_id} completed")
+
+
+def scrape_zumper(db_conn, thread_id=5, log_callback=None, progress_callback=None):
+    """Scrape Zumper via their public listing API (no Selenium needed).
+
+    Zumper's React app fetches listings from POST /api/svc/inventory/v1/listables/maplist/pins
+    with a JSON body containing the map bbox and price/property filters. Hitting
+    the API directly is dramatically faster and more reliable than driving
+    headless Chromium against their React UI.
+
+    Discovered via scripts/inspect_zumper.py (XHR sniffing).
+    """
+    import requests
+
+    if log_callback:
+        log_callback(f"[Zumper] Thread {thread_id} starting (API mode)")
+
+    # SF bbox (broad — entire city). Env-overridable.
+    def _f(name, default):
+        try:
+            return float(os.environ.get(name, default))
+        except (ValueError, TypeError):
+            return default
+
+    box = {
+        "maxLat": _f("ZUMPER_MAX_LAT", 37.8324),
+        "minLat": _f("ZUMPER_MIN_LAT", 37.7077),
+        "maxLng": _f("ZUMPER_MAX_LNG", -122.3551),
+        "minLng": _f("ZUMPER_MIN_LNG", -122.5158),
+    }
+
+    body = {
+        "limit": 200,
+        "box": box,
+        "propertyTypes": {"exclude": [16, 17]},  # excludes condo/co-op categories Zumper UI also hides
+        "external": True,
+        "url": "san-francisco-ca",
+    }
+
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
+        "Origin": "https://www.zumper.com",
+        "Referer": "https://www.zumper.com/apartments-for-rent/san-francisco-ca",
+    }
+
+    try:
+        resp = requests.post(
+            "https://www.zumper.com/api/svc/inventory/v1/listables/maplist/pins",
+            json=body,
+            headers=headers,
+            timeout=30,
+        )
+        resp.raise_for_status()
+    except requests.RequestException as e:
+        if log_callback:
+            log_callback(f"[Zumper] API call failed: {e}")
+        return
+
+    pins = resp.json().get("pins", [])
+    total = len(pins)
+    if log_callback:
+        log_callback(f"[Zumper] API returned {total} listings")
+
+    max_price = int(_setting("max_price", "6000"))
+    min_beds = int(_setting("min_bedrooms", "1"))
+
+    new_count = 0
+    processed = 0
+    current_date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    for pin in pins:
+        if not _should_continue():
+            if log_callback:
+                log_callback("[Zumper] Cancellation requested")
+            break
+
+        try:
+            # Filter by user's price/beds range
+            min_p = pin.get("min_price")
+            if min_p and min_p > max_price:
+                continue
+            max_beds = pin.get("max_bedrooms")
+            if max_beds is not None and max_beds < min_beds:
+                continue
+
+            # Compose price text — show min if min==max, otherwise range
+            min_p = pin.get("min_price")
+            max_p = pin.get("max_price")
+            if min_p and max_p and min_p != max_p:
+                price = f"${min_p:,} - ${max_p:,}"
+            elif min_p:
+                price = f"${min_p:,}"
+            else:
+                price = ""
+
+            # Compose bedroom display: take max (Zumper rolls multiple floorplans into one pin)
+            beds = pin.get("max_bedrooms")
+            baths = pin.get("max_bathrooms")
+            sqft = pin.get("max_square_feet")
+
+            address_parts = [pin.get("address"), pin.get("city"), pin.get("state"), pin.get("zipcode")]
+            address = ", ".join([p for p in address_parts if p])
+
+            img_id = (pin.get("image_ids") or [None])[0]
+            image_url = f"https://img.zumpercdn.com/{img_id}/1280x960?fit=crop&w=600&h=400" if img_id else ""
+
+            url_path = pin.get("url") or ""
+            link = f"https://www.zumper.com{url_path}" if url_path else ""
+
+            # listed_on is a unix timestamp
+            listed_ts = pin.get("listed_on")
+            post_date = datetime.fromtimestamp(listed_ts).strftime("%Y-%m-%d") if listed_ts else ""
+
+            listing = {
+                "Title": pin.get("building_name") or pin.get("address") or "",
+                "Price": price,
+                "Address": address,
+                "Unit": "",
+                "Neighborhood": pin.get("neighborhood_name") or "",
+                "Link": link,
+                "Source": "Zumper",
+                "Image_Url": image_url,
+                "Post_Date": post_date,
+                "Listing_Age": "",
+            }
+            # save_listing extracts bedrooms/bathrooms from the listing dict by name
+            if beds is not None:
+                listing["Bedrooms"] = beds
+            if baths is not None:
+                listing["Bathrooms"] = baths
+
+            if save_listing(db_conn, listing, log_callback=log_callback):
+                new_count += 1
+                # Annotate sqft directly via UPDATE (save_listing doesn't pass sqft yet)
+                if sqft:
+                    try:
+                        cur = db_conn.cursor()
+                        cur.execute(
+                            "UPDATE listings SET sqft = %s WHERE duplicate_key = %s",
+                            (sqft, get_listing_key(listing)),
+                        )
+                        db_conn.commit()
+                    except Exception:
+                        db_conn.rollback()
+
+            processed += 1
+            if progress_callback and processed % 5 == 0:
+                progress_callback(total, processed, new_count)
+        except Exception as exc:
+            if log_callback:
+                log_callback(f"[Zumper] pin error {pin.get('listing_id')}: {exc}")
+
+    if progress_callback:
+        progress_callback(total, processed, new_count)
+    if log_callback:
+        log_callback(f"[Zumper] done — {new_count} new, {processed} processed of {total}") 
