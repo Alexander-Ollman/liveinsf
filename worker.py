@@ -29,7 +29,20 @@ logging.basicConfig(
 log = logging.getLogger("worker")
 
 
-SOURCES = ("Craigslist", "Apartments.com", "Redfin", "Zillow")
+ALL_SOURCES = ("Craigslist", "Apartments.com", "Redfin", "Zillow")
+
+
+def _enabled_sources() -> tuple[str, ...]:
+    """Read SCRAPER_SOURCES env (comma-separated). Defaults to the two that
+    work without residential proxies. Apartments.com and Zillow both serve
+    "Access Denied" pages to headless Chromium from datacenter IPs; enabling
+    them needs stealth tooling or residential proxies first.
+    """
+    raw = os.environ.get("SCRAPER_SOURCES", "").strip()
+    if not raw:
+        return ("Craigslist", "Redfin")
+    requested = [s.strip() for s in raw.split(",") if s.strip()]
+    return tuple(s for s in ALL_SOURCES if s in requested)
 
 URL_ENV = {
     "Craigslist": "CRAIGSLIST_URL",
@@ -141,8 +154,10 @@ def scrape_source(source: str) -> None:
 
 
 def run_cycle() -> None:
-    log.info("=== scrape cycle %s ===", datetime.utcnow().isoformat(timespec="seconds"))
-    for source in SOURCES:
+    sources = _enabled_sources()
+    log.info("=== scrape cycle %s — sources=%s ===",
+             datetime.utcnow().isoformat(timespec="seconds"), ",".join(sources))
+    for source in sources:
         try:
             scrape_source(source)
         except Exception:
