@@ -2430,4 +2430,134 @@ def scrape_zumper(db_conn, thread_id=5, log_callback=None, progress_callback=Non
     if progress_callback:
         progress_callback(total, processed, new_count)
     if log_callback:
-        log_callback(f"[Zumper] done — {new_count} new, {processed} processed of {total}") 
+        log_callback(f"[Zumper] done — {new_count} new, {processed} processed of {total}")
+
+
+def scrape_rent_com(db_conn, thread_id=6, log_callback=None, progress_callback=None):
+    """Scrape Rent.com by parsing the server-rendered __NEXT_DATA__ script tag.
+
+    No Selenium, no headless browser. Rent.com is a Next.js app and ships
+    fully-hydrated listing data inside <script id="__NEXT_DATA__"> on each
+    city page. Walk to .props.pageProps.pageData.location.listingSearch.listings
+    and we have 30 listings per page with rich fields.
+    """
+    import requests
+
+    if log_callback:
+        log_callback(f"[Rent.com] Thread {thread_id} starting (HTML+__NEXT_DATA__ mode)")
+
+    base_url = os.environ.get("RENT_COM_URL", "https://www.rent.com/california/san-francisco-apartments")
+    max_pages = int(os.environ.get("RENT_COM_MAX_PAGES", "5"))
+    max_price = int(_setting("max_price", "6000"))
+    min_beds = int(_setting("min_bedrooms", "0"))
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+
+    next_data_re = re.compile(
+        r'<script[^>]+id="__NEXT_DATA__"[^>]*>(.*?)</script>',
+        re.DOTALL,
+    )
+
+    new_count = 0
+    processed = 0
+    total = 0
+    current_date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    for page_num in range(1, max_pages + 1):
+        if not _should_continue():
+            break
+
+        url = base_url if page_num == 1 else f"{base_url}?page={page_num}"
+        try:
+            resp = requests.get(url, headers=headers, timeout=30)
+            resp.raise_for_status()
+        except requests.RequestException as e:
+            if log_callback:
+                log_callback(f"[Rent.com] page {page_num} fetch failed: {e}")
+            break
+
+        match = next_data_re.search(resp.text)
+        if not match:
+            if log_callback:
+                log_callback(f"[Rent.com] page {page_num}: __NEXT_DATA__ not found")
+            break
+
+        try:
+            data = json.loads(match.group(1))
+            listings = data["props"]["pageProps"]["pageData"]["location"]["listingSearch"]["listings"]
+        except (KeyError, json.JSONDecodeError) as e:
+            if log_callback:
+                log_callback(f"[Rent.com] page {page_num}: parse error {e}")
+            break
+
+        if not listings:
+            if log_callback:
+                log_callback(f"[Rent.com] page {page_num}: empty — stopping pagination")
+            break
+
+        total += len(listings)
+        if log_callback:
+            log_callback(f"[Rent.com] page {page_num}: {len(listings)} listings")
+
+        for li in listings:
+            if not _should_continue():
+                break
+            try:
+                price = li.get("price")
+                if price and isinstance(price, (int, float)) and price > max_price:
+                    continue
+
+                # bedRange is {min, max}; bedCountData is a list of {beds, prices}.
+                bed_range = li.get("bedRange") or {}
+                bed_max = bed_range.get("max")
+                if isinstance(bed_max, (int, float)) and bed_max < min_beds:
+                    continue
+
+                # photos are [{id: ...}] — Rent.com's CDN URL pattern requires
+                # knowing the property's photo-set prefix; we don't have it from
+                # the list payload, so we punt on image_url for v1 (the listing
+                # detail page has the full URLs).
+                image_url = ""
+
+                url_path = li.get("urlPathname") or ""
+                link = f"https://www.rent.com{url_path}" if url_path else ""
+
+                listing = {
+                    "Title": li.get("name") or li.get("address") or "",
+                    "Price": li.get("priceText") or (f"${int(price):,}" if price else ""),
+                    "Address": li.get("addressFull") or li.get("address") or "",
+                    "Unit": "",
+                    "Neighborhood": "",
+                    "Link": link,
+                    "Source": "Rent.com",
+                    "Image_Url": image_url,
+                    "Post_Date": (li.get("updatedAt") or "")[:10],
+                    "Listing_Age": "",
+                }
+                if isinstance(bed_max, (int, float)):
+                    listing["Bedrooms"] = int(bed_max)
+                bath_text = li.get("bathText") or ""
+                bath_match = re.search(r"(\d+(?:\.\d+)?)", bath_text)
+                if bath_match:
+                    listing["Bathrooms"] = float(bath_match.group(1))
+
+                if save_listing(db_conn, listing, log_callback=log_callback):
+                    new_count += 1
+                processed += 1
+                if progress_callback and processed % 5 == 0:
+                    progress_callback(total, processed, new_count)
+            except Exception as exc:
+                if log_callback:
+                    log_callback(f"[Rent.com] listing error {li.get('id')}: {exc}")
+
+        # Polite delay between pages
+        time.sleep(random.uniform(1.5, 3.0))
+
+    if progress_callback:
+        progress_callback(total, processed, new_count)
+    if log_callback:
+        log_callback(f"[Rent.com] done — {new_count} new, {processed} processed of {total}") 
